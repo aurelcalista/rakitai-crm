@@ -257,26 +257,6 @@
                 </div>
             </div>
 
-            <!-- Minat Checkboxes (Exact Matching Screenshot) -->
-            <div class="text-left space-y-2 mb-5">
-                <label class="flex items-center gap-2.5 cursor-pointer text-xs text-slate-700 select-none">
-                    <input type="checkbox"
-                           name="minat_kuliah"
-                           value="ya"
-                           {{ old('minat_kuliah', 'ya') === 'ya' ? 'checked' : '' }}
-                           class="w-4 h-4 rounded border-slate-300 text-[#004b99] focus:ring-[#004b99]">
-                    <span>Berminat melanjutkan Kuliah</span>
-                </label>
-
-                <label class="flex items-center gap-2.5 cursor-pointer text-xs text-slate-700 select-none">
-                    <input type="checkbox"
-                           name="minat_miniclass"
-                           value="ya"
-                           {{ old('minat_miniclass') === 'ya' ? 'checked' : '' }}
-                           class="w-4 h-4 rounded border-slate-300 text-[#004b99] focus:ring-[#004b99]">
-                    <span>Berminat mengikuti MiniClass</span>
-                </label>
-            </div>
 
             <!-- Submit Button (Daftar Sekarang) -->
             <button type="submit"

@@ -14,7 +14,7 @@ class AdminMasterDataController extends Controller
     {
         $types = [
             'status_prospek', 'status_followup', 'jenis_kunjungan', 
-            'kategori_prospek', 'sumber_prospek', 'kategori_sekolah', 'kategori_perusahaan', 'program_studi', 'jenjang', 'gelombang'
+            'kategori_prospek', 'sumber_prospek', 'kategori_sekolah', 'kategori_perusahaan', 'jenjang', 'gelombang'
         ];
         
         $masterData = [];
@@ -43,9 +43,6 @@ class AdminMasterDataController extends Controller
                             break;
                         case 'kategori_perusahaan':
                             $count = \App\Models\Perusahaan::where('kategori_id', $item->id)->orWhere('kategori', $item->nama)->count();
-                            break;
-                        case 'program_studi':
-                            $count = \App\Models\Prospek::where('prodi_id', $item->id)->count();
                             break;
                         case 'jenjang':
                             $count = \App\Models\Prodi::where('jenjang', $item->nama)->count();

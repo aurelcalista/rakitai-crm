@@ -172,8 +172,6 @@ class RevisiAlurPmbMidtransCrmTest extends TestCase
             'asal_sekolah'          => 'SMKN 1 Cirebon',
             'password'              => 'P@ssw0rd123',
             'password_confirmation' => 'P@ssw0rd123',
-            'minat_kuliah'          => 'ya',
-            'minat_miniclass'       => 'ya',
         ];
 
         $regResponse = $this->post(route('pmb.register.post'), $regPayload);
@@ -301,8 +299,6 @@ class RevisiAlurPmbMidtransCrmTest extends TestCase
             'asal_sekolah'          => 'SMKN 1 Cirebon',
             'password'              => 'P@ssw0rd123',
             'password_confirmation' => 'P@ssw0rd123',
-            'minat_kuliah'          => 'ya',
-            'minat_miniclass'       => 'tidak',
         ];
 
         $regResponse = $this->post(route('pmb.register.post'), $regPayload);

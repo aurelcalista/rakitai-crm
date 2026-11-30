@@ -1190,7 +1190,7 @@
                                         <div>
                                             <label class="block text-[11px] font-semibold text-slate-700 mb-1">Telepon Sekolah</label>
                                             <input 
-                                                type="text" 
+                                                type="number" 
                                                 name="sekolah_telepon" 
                                                 placeholder="Contoh: (0231) 201234" 
                                                 class="w-full text-xs px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-800 font-medium placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 transition"

@@ -74,7 +74,8 @@ class CamabaUploadDokumenTest extends TestCase
         $response->assertSee('Akta Kelahiran');
         $response->assertSee('Ijazah / Surat Keterangan Lulus (SKL)');
         $response->assertSee('Transkrip Nilai / Rapor');
-        $response->assertSee('Surat Keterangan Bebas Narkoba / Sehat');
+        $response->assertSee('Surat Pernyataan');
+        $response->assertSee('Template Surat Pernyataan');
 
         // Pastikan ada petunjuk penggunaan PDF jika dokumen lebih dari 2 lembar
         $response->assertSee('wajib digabung menjadi 1 file PDF', false);
@@ -203,7 +204,7 @@ class CamabaUploadDokumenTest extends TestCase
      */
     public function test_completing_all_seven_documents_updates_status_berkas_to_sudah_upload(): void
     {
-        $types = ['pas_foto', 'ktp', 'kk', 'akta', 'ijazah', 'transkrip', 'surat_keterangan'];
+        $types = ['pas_foto', 'ktp', 'kk', 'akta', 'ijazah', 'transkrip', 'surat_pernyataan'];
 
         foreach ($types as $type) {
             $ext = $type === 'pas_foto' ? 'jpg' : 'pdf';
@@ -293,5 +294,25 @@ class CamabaUploadDokumenTest extends TestCase
         // 3. CAMABA dapat melihat dokumen prestasi yang telah diunggah
         $viewResponse = $this->actingAs($this->camaba)->get(route('pmb.akun.dokumen.view', 'prestasi'));
         $viewResponse->assertOk();
+    }
+
+    /**
+     * Test 13: CAMABA dapat mengunduh dan mencetak template resmi Surat Pernyataan.
+     */
+    public function test_camaba_can_download_and_print_surat_pernyataan_template(): void
+    {
+        // 1. Download file Word (.doc)
+        $docResponse = $this->actingAs($this->camaba)->get(route('pmb.akun.dokumen.template', 'surat_pernyataan'));
+        $docResponse->assertOk();
+        $docResponse->assertHeader('Content-Disposition', 'attachment; filename="Template-Surat-Pernyataan-PMB-UCIC.doc"');
+        $docResponse->assertSee('SURAT PERNYATAAN');
+        $docResponse->assertSee('Materai');
+
+        // 2. View cetak / print
+        $printResponse = $this->actingAs($this->camaba)->get(route('pmb.akun.dokumen.template', ['type' => 'surat_pernyataan', 'format' => 'print']));
+        $printResponse->assertOk();
+        $printResponse->assertSee('SURAT PERNYATAAN');
+        $printResponse->assertSee('Materai');
+        $printResponse->assertSee('Orang Tua/Wali');
     }
 }

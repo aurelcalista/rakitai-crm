@@ -334,7 +334,13 @@ class CamabaPortalController extends Controller
                 ->first();
         }
 
-        return view('pmb.portal.status', compact('user', 'prospek', 'transaksiDaftar'));
+        $prodisAll = \App\Models\Prodi::where('status', 'Aktif')
+            ->orWhereNull('status')
+            ->orderBy('jenjang')
+            ->orderBy('nama')
+            ->get();
+
+        return view('pmb.portal.status', compact('user', 'prospek', 'transaksiDaftar', 'prodisAll'));
     }
 
     /**
@@ -489,8 +495,6 @@ class CamabaPortalController extends Controller
             'nama_sekolah'          => 'nullable|string|max:255',
             'prodi_id'              => 'required|exists:prodis,id',
             'prodi_pilihan_2_id'    => 'nullable|different:prodi_id|exists:prodis,id',
-            'minat_kuliah'          => 'nullable|in:ya,tidak',
-            'minat_miniclass'       => 'nullable|in:ya,tidak',
             'tempat_lahir'          => 'nullable|string|max:100',
             'tanggal_lahir'         => 'nullable|string|max:50',
             'nik'                   => 'nullable|string|max:30',
@@ -644,12 +648,6 @@ class CamabaPortalController extends Controller
                 if (isset($validated['prodi_pilihan_2_id'])) {
                     $prospek->prodi_pilihan_2_id = $validated['prodi_pilihan_2_id'];
                 }
-                if (isset($validated['minat_kuliah'])) {
-                    $prospek->minat_kuliah = $validated['minat_kuliah'];
-                }
-                if (isset($validated['minat_miniclass'])) {
-                    $prospek->minat_miniclass = $validated['minat_miniclass'];
-                }
                 if (!empty($validated['wa_ortu'])) {
                     $prospek->wa_ortu = \App\Support\WhatsAppHelper::formatForDatabase($validated['wa_ortu']);
                 }
@@ -719,14 +717,11 @@ class CamabaPortalController extends Controller
     }
 
     /**
-     * Halaman Instruksi Ujian Online CBT / Tes Potensi Akademik (TPA).
+     * Halaman Ujian Online CBT / Tes Potensi Akademik (Sudah Ditiadakan).
      */
-    public function ujian(): View
+    public function ujian(): RedirectResponse
     {
-        $user = Auth::user();
-        $prospek = $this->getCamabaProspek();
-
-        return view('pmb.portal.ujian', compact('user', 'prospek'));
+        return redirect()->route('pmb.akun.dashboard');
     }
 
     /**
@@ -1095,24 +1090,25 @@ class CamabaPortalController extends Controller
             ],
             'file_name_prefix' => 'Transkrip',
         ],
-        'surat_keterangan' => [
-            'id'               => 'surat_keterangan',
-            'title'            => 'Surat Keterangan Bebas Narkoba / Sehat',
-            'subtitle'         => 'Surat keterangan sehat dari klinik/puskesmas/RS atau sertifikat pendukung',
-            'icon'             => 'shield-check',
+        'surat_pernyataan' => [
+            'id'               => 'surat_pernyataan',
+            'title'            => 'Surat Pernyataan',
+            'subtitle'         => 'Surat pernyataan orang tua/wali mahasiswa bermaterai Rp 10.000',
+            'icon'             => 'document',
             'mimes'            => 'jpg,jpeg,png,pdf',
             'mimes_label'      => 'JPG, JPEG, atau PDF',
             'max_size_kb'      => 2048,
             'max_label'        => '2MB',
-            'button_text'      => 'Pilih File Surat Sehat',
+            'has_template'     => true,
+            'button_text'      => 'Pilih File Surat Pernyataan',
             'requirements'     => [
                 'Format: JPG, JPEG, atau PDF',
                 'Ukuran maksimal: 2MB',
-                'Dikeluarkan oleh instansi berwenang',
-                'Jika dokumen lebih dari 2 lembar, wajib format PDF',
-                'Format nama: SuratSehat_Nama',
+                'Ditandatangani orang tua/wali di atas materai Rp10.000',
+                'Gunakan template resmi yang telah disediakan',
+                'Format nama: SuratPernyataan_Nama',
             ],
-            'file_name_prefix' => 'SuratSehat',
+            'file_name_prefix' => 'SuratPernyataan',
         ],
         'prestasi' => [
             'id'               => 'prestasi',
@@ -1146,6 +1142,11 @@ class CamabaPortalController extends Controller
 
         $dokumenList = self::DOKUMEN_PERSYARATAN;
         $berkasData = is_array($prospek?->berkas_data) ? $prospek->berkas_data : [];
+
+        // Kompatibilitas data legacy: surat_keterangan -> surat_pernyataan
+        if (!isset($berkasData['surat_pernyataan']) && isset($berkasData['surat_keterangan'])) {
+            $berkasData['surat_pernyataan'] = $berkasData['surat_keterangan'];
+        }
 
         // Hitung progres kelengkapan dokumen wajib (dokumen wajib menentukan 100%)
         $mandatoryDocs = array_filter($dokumenList, fn($d) => empty($d['is_optional']));
@@ -1183,7 +1184,12 @@ class CamabaPortalController extends Controller
                 ->with('error', 'Data calon mahasiswa Anda belum terhubung. Silakan hubungi admin PMB.');
         }
 
-        $allowedKeys = array_keys(self::DOKUMEN_PERSYARATAN);
+        $rawType = (string) $request->input('dokumen_type');
+        if ($rawType === 'surat_keterangan') {
+            $request->merge(['dokumen_type' => 'surat_pernyataan']);
+        }
+
+        $allowedKeys = array_unique(array_merge(array_keys(self::DOKUMEN_PERSYARATAN), ['surat_keterangan']));
 
         $validated = $request->validate([
             'dokumen_type' => ['required', 'string', 'in:' . implode(',', $allowedKeys)],
@@ -1204,7 +1210,7 @@ class CamabaPortalController extends Controller
             'dokumen_file.max'      => 'Ukuran file dokumen maksimal 2MB.',
         ]);
 
-        $type = $validated['dokumen_type'];
+        $type = $validated['dokumen_type'] === 'surat_keterangan' ? 'surat_pernyataan' : $validated['dokumen_type'];
         $docDef = self::DOKUMEN_PERSYARATAN[$type];
         $file = $request->file('dokumen_file');
 
@@ -1297,6 +1303,163 @@ class CamabaPortalController extends Controller
     }
 
     /**
+     * Simpan banyak file dokumen persyaratan sekaligus (Batch / Bulk Upload) oleh CAMABA.
+     */
+    public function storeDokumenBatch(Request $request): RedirectResponse
+    {
+        $user = Auth::user();
+        $prospek = $this->getCamabaProspek();
+
+        if (!$prospek) {
+            return redirect()->route('pmb.akun.dashboard')
+                ->with('error', 'Data calon mahasiswa Anda belum terhubung. Silakan hubungi admin PMB.');
+        }
+
+        $files = $request->file('dokumen_files');
+        if (!is_array($files) || empty(array_filter($files))) {
+            return redirect()->route('pmb.akun.upload-dokumen')
+                ->with('error', 'Tidak ada file dokumen yang dipilih untuk diunggah.');
+        }
+
+        $allowedKeys = array_unique(array_merge(array_keys(self::DOKUMEN_PERSYARATAN), ['surat_keterangan']));
+        $validationRules = [];
+        $validationMessages = [];
+
+        foreach ($files as $type => $file) {
+            if (!$file) {
+                continue;
+            }
+            if (!in_array($type, $allowedKeys, true)) {
+                return redirect()->route('pmb.akun.upload-dokumen')
+                    ->with('error', "Jenis dokumen '{$type}' tidak valid.");
+            }
+
+            $isPasFoto = ($type === 'pas_foto');
+            $validationRules["dokumen_files.{$type}"] = [
+                'file',
+                $isPasFoto ? 'mimes:jpg,jpeg,png' : 'mimes:jpg,jpeg,png,pdf',
+                'max:2048', // 2MB
+            ];
+            $docTitle = self::DOKUMEN_PERSYARATAN[$type]['title'] ?? $type;
+            $validationMessages["dokumen_files.{$type}.mimes"] = $isPasFoto
+                ? "Format file {$docTitle} harus berupa JPG atau PNG."
+                : "Format file {$docTitle} harus berupa JPG, JPEG, PNG, atau PDF.";
+            $validationMessages["dokumen_files.{$type}.max"] = "Ukuran file {$docTitle} maksimal 2MB.";
+        }
+
+        if (!empty($validationRules)) {
+            $request->validate($validationRules, $validationMessages);
+        }
+
+        $currentBerkas = is_array($prospek->berkas_data) ? $prospek->berkas_data : [];
+        $uploadedTitles = [];
+
+        foreach ($files as $rawType => $file) {
+            if (!$file) {
+                continue;
+            }
+            $type = ($rawType === 'surat_keterangan') ? 'surat_pernyataan' : $rawType;
+            $docDef = self::DOKUMEN_PERSYARATAN[$type] ?? null;
+            if (!$docDef) {
+                continue;
+            }
+
+            // Hapus file lama jika ada
+            if (!empty($currentBerkas[$type]['file_path']) && Storage::disk('local')->exists($currentBerkas[$type]['file_path'])) {
+                Storage::disk('local')->delete($currentBerkas[$type]['file_path']);
+            }
+
+            $extension = $file->getClientOriginalExtension() ?: ($type === 'pas_foto' ? 'jpg' : 'pdf');
+            $prospekNameClean = preg_replace('/[^a-zA-Z0-9]/', '_', $prospek->name ?: 'Camaba');
+            $safeFileName = "{$docDef['file_name_prefix']}_{$prospekNameClean}_{$prospek->id}_" . time() . '_' . bin2hex(random_bytes(4)) . '.' . $extension;
+
+            $path = $file->storeAs("dokumen_pmb/{$prospek->id}", $safeFileName, 'local');
+
+            $currentBerkas[$type] = [
+                'file_path'     => $path,
+                'file_name'     => $safeFileName,
+                'original_name' => $file->getClientOriginalName(),
+                'file_size'     => $file->getSize(),
+                'mime_type'     => $file->getMimeType(),
+                'uploaded_at'   => now()->format('Y-m-d H:i:s'),
+                'status'        => 'Menunggu Verifikasi',
+                'catatan'       => null,
+            ];
+
+            $uploadedTitles[] = $docDef['title'];
+        }
+
+        if (empty($uploadedTitles)) {
+            return redirect()->route('pmb.akun.upload-dokumen')
+                ->with('error', 'Tidak ada file dokumen valid yang berhasil diunggah.');
+        }
+
+        // Hitung total dokumen wajib terunggah & perbarui status_berkas pendaftar
+        $mandatoryDocs = array_filter(self::DOKUMEN_PERSYARATAN, fn($d) => empty($d['is_optional']));
+        $totalMandatory = count($mandatoryDocs);
+        $uploadedMandatoryCount = 0;
+        foreach ($mandatoryDocs as $key => $d) {
+            if (!empty($currentBerkas[$key]['file_path'])) {
+                $uploadedMandatoryCount++;
+            }
+        }
+
+        $totalUploadedAll = 0;
+        foreach (self::DOKUMEN_PERSYARATAN as $key => $d) {
+            if (!empty($currentBerkas[$key]['file_path'])) {
+                $totalUploadedAll++;
+            }
+        }
+
+        $uploadedCount = $uploadedMandatoryCount;
+        $totalDokumen = $totalMandatory;
+
+        if ($uploadedMandatoryCount >= $totalMandatory) {
+            $prospek->status_berkas = 'Sudah Upload';
+        } elseif ($totalUploadedAll > 0) {
+            $prospek->status_berkas = 'Pending';
+        } else {
+            $prospek->status_berkas = 'Belum Upload';
+        }
+
+        $prospek->berkas_data = $currentBerkas;
+
+        // Otomatis perbarui status prospek menjadi BERKAS jika dokumen diunggah dan belum LUNAS
+        if ($prospek->status !== 'LUNAS' && $uploadedCount > 0) {
+            $oldStatus = $prospek->status;
+            if ($oldStatus !== 'BERKAS') {
+                $prospek->status = 'BERKAS';
+                $prospek->stage_number = 6;
+
+                ProspekTimeline::create([
+                    'prospek_id'    => $prospek->id,
+                    'user_id'       => $user->id,
+                    'title'         => 'Kelengkapan Dokumen Diunggah',
+                    'notes'         => 'Calon mahasiswa mengunggah dokumen persyaratan PMB secara bersamaan (' . implode(', ', $uploadedTitles) . '). Status prospek otomatis diperbarui menjadi BERKAS.',
+                    'status_before' => $oldStatus,
+                    'status_after'  => 'BERKAS',
+                    'time'          => now(),
+                ]);
+            }
+        }
+
+        $prospek->save();
+
+        // Rekam jejak di timeline pendaftar
+        $count = count($uploadedTitles);
+        ProspekTimeline::create([
+            'prospek_id' => $prospek->id,
+            'user_id'    => $user->id,
+            'title'      => "Upload Dokumen Sekaligus ({$count} Dokumen)",
+            'notes'      => "Calon mahasiswa berhasil mengunggah {$count} berkas sekaligus: " . implode(', ', $uploadedTitles) . ". Progres: {$uploadedCount}/{$totalDokumen} dokumen wajib.",
+            'action'     => 'upload_berkas',
+        ]);
+
+        return redirect()->route('pmb.akun.upload-dokumen')
+            ->with('success', "Berhasil mengunggah {$count} dokumen persyaratan secara bersamaan!");
+    }
+
+    /**
      * Tampilkan atau unduh dokumen persyaratan secara aman.
      * Mencegah akses langsung publik atau lintas calon mahasiswa.
      */
@@ -1307,7 +1470,11 @@ class CamabaPortalController extends Controller
             abort(401, 'Silakan login terlebih dahulu.');
         }
 
-        $allowedKeys = array_keys(self::DOKUMEN_PERSYARATAN);
+        if ($type === 'surat_keterangan') {
+            $type = 'surat_pernyataan';
+        }
+
+        $allowedKeys = array_unique(array_merge(array_keys(self::DOKUMEN_PERSYARATAN), ['surat_keterangan']));
         if (!in_array($type, $allowedKeys)) {
             abort(404, 'Jenis dokumen tidak dikenali.');
         }
@@ -1329,6 +1496,10 @@ class CamabaPortalController extends Controller
         }
 
         $berkasData = is_array($prospek?->berkas_data) ? $prospek->berkas_data : [];
+        if (empty($berkasData[$type]['file_path']) && $type === 'surat_pernyataan' && !empty($berkasData['surat_keterangan']['file_path'])) {
+            $type = 'surat_keterangan';
+        }
+
         if (empty($berkasData[$type]['file_path'])) {
             abort(404, 'Dokumen belum diunggah.');
         }
@@ -1359,30 +1530,42 @@ class CamabaPortalController extends Controller
                 ->with('error', 'Data calon mahasiswa tidak ditemukan.');
         }
 
-        $allowedKeys = array_keys(self::DOKUMEN_PERSYARATAN);
+        if ($type === 'surat_keterangan') {
+            $type = 'surat_pernyataan';
+        }
+
+        $allowedKeys = array_unique(array_merge(array_keys(self::DOKUMEN_PERSYARATAN), ['surat_keterangan']));
         if (!in_array($type, $allowedKeys)) {
             return redirect()->route('pmb.akun.upload-dokumen')
                 ->with('error', 'Jenis dokumen tidak valid.');
         }
 
         $currentBerkas = is_array($prospek->berkas_data) ? $prospek->berkas_data : [];
-        if (empty($currentBerkas[$type])) {
+        $targetKey = $type;
+        if (empty($currentBerkas[$targetKey]) && $type === 'surat_pernyataan' && !empty($currentBerkas['surat_keterangan'])) {
+            $targetKey = 'surat_keterangan';
+        }
+
+        if (empty($currentBerkas[$targetKey])) {
             return redirect()->route('pmb.akun.upload-dokumen')
                 ->with('error', 'Dokumen belum diunggah.');
         }
 
         // Cegah penghapusan jika dokumen sudah Disetujui
-        if (($currentBerkas[$type]['status'] ?? '') === 'Disetujui') {
+        if (($currentBerkas[$targetKey]['status'] ?? '') === 'Disetujui') {
             return redirect()->route('pmb.akun.upload-dokumen')
                 ->with('error', 'Dokumen yang sudah disetujui tidak dapat dihapus.');
         }
 
-        if (!empty($currentBerkas[$type]['file_path']) && Storage::disk('local')->exists($currentBerkas[$type]['file_path'])) {
-            Storage::disk('local')->delete($currentBerkas[$type]['file_path']);
+        if (!empty($currentBerkas[$targetKey]['file_path']) && Storage::disk('local')->exists($currentBerkas[$targetKey]['file_path'])) {
+            Storage::disk('local')->delete($currentBerkas[$targetKey]['file_path']);
         }
 
-        $docTitle = self::DOKUMEN_PERSYARATAN[$type]['title'] ?? $type;
-        unset($currentBerkas[$type]);
+        $docTitle = self::DOKUMEN_PERSYARATAN[$type]['title'] ?? (self::DOKUMEN_PERSYARATAN[$targetKey]['title'] ?? $type);
+        unset($currentBerkas[$targetKey]);
+        if ($targetKey === 'surat_pernyataan') {
+            unset($currentBerkas['surat_keterangan']);
+        }
 
         $uploadedCount = 0;
         foreach (self::DOKUMEN_PERSYARATAN as $key => $d) {
@@ -1404,5 +1587,101 @@ class CamabaPortalController extends Controller
         $prospek->save();
         return redirect()->route('pmb.akun.upload-dokumen')
             ->with('success', "Dokumen {$docTitle} berhasil dihapus.");
+    }
+
+    /**
+     * Unduh atau cetak template resmi dokumen persyaratan PMB (Surat Pernyataan).
+     */
+    public function downloadTemplateDokumen(Request $request, string $type = 'surat_pernyataan')
+    {
+        if ($type === 'surat_keterangan') {
+            $type = 'surat_pernyataan';
+        }
+
+        if ($type !== 'surat_pernyataan') {
+            abort(404, 'Template dokumen tidak ditemukan.');
+        }
+
+        $user = Auth::user();
+        $prospek = $this->getCamabaProspek();
+
+        $format = strtolower((string) $request->query('format', 'doc'));
+
+        $data = [
+            'prospek'     => $prospek,
+            'user'        => $user,
+            'namaCalon'   => $prospek?->name ?? ($user?->name ?? '........................................................................'),
+            'ttl'         => (!empty($prospek?->tempat_lahir) ? $prospek->tempat_lahir . ', ' : '') .
+                             (!empty($prospek?->tanggal_lahir) ? \Carbon\Carbon::parse($prospek->tanggal_lahir)->translatedFormat('d F Y') : '........................................................................'),
+            'telepon'     => $prospek?->whatsapp ?? ($user?->phone ?? '........................................................................'),
+            'prodi'       => $prospek?->prodi?->nama ?? '........................................................................',
+            'noDaftar'    => $prospek?->no_registrasi ?? ($prospek?->no_pendaftaran ?? '........................................................................'),
+            'tahun'       => '2025',
+        ];
+
+        if ($format === 'txt') {
+            $txt = $this->getSuratPernyataanPlainText($data);
+            return response($txt, 200, [
+                'Content-Type'        => 'text/plain; charset=UTF-8',
+                'Content-Disposition' => 'attachment; filename="Template-Surat-Pernyataan-PMB-UCIC.txt"',
+            ]);
+        }
+
+        if ($format === 'print' || $format === 'html') {
+            return view('pmb.portal.template-surat-pernyataan-print', $data);
+        }
+
+        // Default: Unduh file Word (.doc) yang kompatibel dengan MS Word, Google Docs, & LibreOffice
+        $html = view('pmb.portal.template-surat-pernyataan-word', $data)->render();
+        return response($html, 200, [
+            'Content-Type'        => 'application/msword; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="Template-Surat-Pernyataan-PMB-UCIC.doc"',
+        ]);
+    }
+
+    /**
+     * Teks plain template surat pernyataan untuk ekspor atau salin clipboard.
+     */
+    public function getSuratPernyataanPlainText(array $data = []): string
+    {
+        $nama = $data['namaCalon'] ?? '';
+        $ttl = $data['ttl'] ?? '';
+        $telp = $data['telepon'] ?? '';
+        $prodi = $data['prodi'] ?? '';
+        $noDaftar = $data['noDaftar'] ?? '';
+
+        return <<<TEXT
+SURAT PERNYATAAN
+
+Yang bertanda tangan di bawah ini:
+Nama Orangtua/Wali\t\t: 
+Nomor Telepon/WA\t\t: 
+Alamat\t\t\t\t: 
+
+Yang merupakan orangtua/wali dari calon mahasiswa Universitas Catur Insan Cendekia (UCIC), atas nama:
+Nama Calon Mahasiswa\t: {$nama}
+Tempat,Tanggal Lahir\t\t: {$ttl}
+Nomor Telepon/WA\t\t: {$telp}
+Program Studi\t\t\t: {$prodi}
+Nomor Pendaftaran\t\t: {$noDaftar}
+
+Dengan ini saya menyatakan bahwa saya bersedia untuk:
+1. Melunasi biaya kuliah sesuai dengan ketentuan yang berlaku di Universitas Catur Insan Cendekia (UCIC).
+2. Melakukan pembayaran secara penuh paling lambat pada tanggal …… bulan ….. tahun …..
+3. Mematuhi segala ketentuan dan peraturan terkait administrasi keuangan yang berlaku di UCIC:
+   - Biaya yang sudah masuk tidak dapat dikembalikan apabila mengundurkan diri, pindah ke kampus lainnya, bekerja, dll.
+   - Biaya dapat dikembalikan 100% apabila calon mahasiswa diterima di Perguruan Tinggi Negeri (PTN) seluruh Indonesia (bukan kelas Internasional/kelas karyawan), melalui jalur SNBP dan SNBT gelombang 1 (Biaya yang dikembalikan adalah biaya tahapan, tidak termasuk biaya pendaftaran, biaya perlengekapan, biaya gedung, dan biaya DPP). Dengan syarat mengisi surat penyataan mengikuti seleksi PTN yang disediakan oleh tim PMB UCIC.
+4. Apabila saya tidak memenuhi kewajiban ini sesuai dengan pernyataan di atas, saya akan mengikuti skema pembayaran sesuai dengan gelombang yang berjalan di UCIC. 
+
+Demikian surat pernyataan ini saya buat dengan sebenar-benarnya tanpa ada paksaan dari pihak manapun.
+
+                                        Cirebon, ……………………… 2025
+                                        Yang Membuat Pernyataan
+                                        Orang Tua/Wali,
+
+                                        [ Materai Rp 10.000 ]
+
+                                        ( ……………………………………………… )
+TEXT;
     }
 }

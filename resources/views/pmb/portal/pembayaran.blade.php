@@ -57,11 +57,29 @@
             $initialItems[$_k] = false;
         }
     }
-    if ($pricePendaftaran <= 0)  $initialItems['pendaftaran'] = false;
-    if ($pricePerlengkapan <= 0) $initialItems['perlengkapan'] = false;
-    if ($dppBeforeDiscount <= 0) $initialItems['dpp'] = false;
-    if ($priceUangGedung <= 0)   $initialItems['uang_gedung'] = false;
-    if ($priceUkt <= 0)          $initialItems['ukt'] = false;
+    if (empty($initialItems['pendaftaran']))  $initialItems['pendaftaran'] = false;
+    if (empty($initialItems['perlengkapan'])) $initialItems['perlengkapan'] = false;
+    if (empty($initialItems['dpp']))          $initialItems['dpp'] = false;
+    if (empty($initialItems['uang_gedung']))   $initialItems['uang_gedung'] = false;
+    if (empty($initialItems['ukt']))          $initialItems['ukt'] = false;
+    // Pastikan dependensi berurutan (Pendaftaran -> Perlengkapan -> DPP -> Uang Gedung -> UKT) terpenuhi untuk initialItems
+    // Komponen yang Rp 0 / gratis otomatis dianggap terpenuhi dan langsung meneruskan akses ke komponen berikutnya
+    $pendaftaranSatisfied = !empty($paidItems['pendaftaran']) || $pricePendaftaran <= 0 || !empty($initialItems['pendaftaran']);
+    if (!$pendaftaranSatisfied) {
+        $initialItems['perlengkapan'] = false;
+    }
+    $perlengkapanSatisfied = $pendaftaranSatisfied && (!empty($paidItems['perlengkapan']) || $pricePerlengkapan <= 0 || !empty($initialItems['perlengkapan']));
+    if (!$perlengkapanSatisfied) {
+        $initialItems['dpp'] = false;
+    }
+    $dppSatisfied = $perlengkapanSatisfied && (!empty($paidItems['dpp']) || $dppBeforeDiscount <= 0 || !empty($initialItems['dpp']));
+    if (!$dppSatisfied) {
+        $initialItems['uang_gedung'] = false;
+    }
+    $uangGedungSatisfied = $dppSatisfied && (!empty($paidItems['uang_gedung']) || $priceUangGedung <= 0 || !empty($initialItems['uang_gedung']));
+    if (!$uangGedungSatisfied) {
+        $initialItems['ukt'] = false;
+    }
 
     $initialTotal = $initialTotal ?? 0;
     $activeCategory = \App\Models\Transaksi::KATEGORI_PENDAFTARAN;
@@ -70,7 +88,9 @@
 @section('content')
 <div class="max-w-4xl mx-auto space-y-6"
      id="pmb-pembayaran-container"
-     x-init="if (status !== 'verified' && orderId) { checkStatusOnce(); }"
+     x-init="
+         if (status !== 'verified' && orderId) { checkStatusOnce(); }
+     "
      x-data="{
          orderId: '{{ $transaksi?->order_id ?? '' }}',
          prospekId: {{ $prospek->id }},
@@ -112,13 +132,41 @@
              uang_gedung: {{ !empty($unlocked['uang_gedung']) ? 'true' : 'false' }},
              ukt: {{ !empty($unlocked['ukt']) ? 'true' : 'false' }}
          },
-         items: {
-             pendaftaran: {{ (!empty($initialItems['pendaftaran']) && empty($paidItems['pendaftaran']) && !empty($unlocked['pendaftaran']) && $pricePendaftaran > 0) ? 'true' : 'false' }},
-             perlengkapan: {{ (!empty($initialItems['perlengkapan']) && empty($paidItems['perlengkapan']) && !empty($unlocked['perlengkapan']) && $pricePerlengkapan > 0) ? 'true' : 'false' }},
-             dpp: {{ (!empty($initialItems['dpp']) && empty($paidItems['dpp']) && !empty($unlocked['dpp']) && $dppBeforeDiscount > 0) ? 'true' : 'false' }},
-             uang_gedung: {{ (!empty($initialItems['uang_gedung']) && empty($paidItems['uang_gedung']) && !empty($unlocked['uang_gedung']) && $priceUangGedung > 0) ? 'true' : 'false' }},
-             ukt: {{ (!empty($initialItems['ukt']) && empty($paidItems['ukt']) && !empty($unlocked['ukt']) && $priceUkt > 0) ? 'true' : 'false' }}
-         },
+                   items: {
+              pendaftaran: {{ (!empty($paidItems['pendaftaran'])) ? 'false' : ((!empty($initialItems['pendaftaran']) && !empty($unlocked['pendaftaran'])) ? 'true' : 'false') }},
+              perlengkapan: {{ (!empty($paidItems['perlengkapan'])) ? 'false' : ((!empty($initialItems['perlengkapan']) && !empty($unlocked['perlengkapan']) && $pendaftaranSatisfied) ? 'true' : 'false') }},
+              dpp: {{ (!empty($paidItems['dpp'])) ? 'false' : ((!empty($initialItems['dpp']) && !empty($unlocked['dpp']) && $perlengkapanSatisfied) ? 'true' : 'false') }},
+              uang_gedung: {{ (!empty($paidItems['uang_gedung'])) ? 'false' : ((!empty($initialItems['uang_gedung']) && !empty($unlocked['uang_gedung']) && $dppSatisfied) ? 'true' : 'false') }},
+              ukt: {{ (!empty($paidItems['ukt'])) ? 'false' : ((!empty($initialItems['ukt']) && !empty($unlocked['ukt']) && $uangGedungSatisfied) ? 'true' : 'false') }}
+          },
+          get isPendaftaranSatisfied() {
+              return Boolean(this.paidItems.pendaftaran || this.prices.pendaftaran <= 0 || this.items.pendaftaran);
+          },
+          get isPerlengkapanSatisfied() {
+              return Boolean(this.isPendaftaranSatisfied && (this.paidItems.perlengkapan || this.prices.perlengkapan <= 0 || this.items.perlengkapan));
+          },
+          get isDppSatisfied() {
+              return Boolean(this.isPerlengkapanSatisfied && (this.paidItems.dpp || this.dppBeforeDiscount <= 0 || this.items.dpp));
+          },
+          get isUangGedungSatisfied() {
+              return Boolean(this.isDppSatisfied && (this.paidItems.uang_gedung || this.prices.uang_gedung <= 0 || this.items.uang_gedung));
+          },
+          isPerlengkapanDisabled() {
+              if (this.paidItems.perlengkapan) return true;
+              return !this.isPendaftaranSatisfied;
+          },
+          isDppDisabled() {
+              if (this.paidItems.dpp) return true;
+              return !this.isPerlengkapanSatisfied;
+          },
+          isUangGedungDisabled() {
+              if (this.paidItems.uang_gedung) return true;
+              return !this.isDppSatisfied;
+          },
+          isUktDisabled() {
+              if (this.paidItems.ukt) return true;
+              return !this.isUangGedungSatisfied;
+          },
          prices: {
              pendaftaran: {{ $pricePendaftaran }},
              perlengkapan: {{ $pricePerlengkapan }},
@@ -216,17 +264,37 @@
          onUktPeriodChange() {
              const opt = this.uktOptions[this.selectedUktPeriod];
              this.prices.ukt = opt ? Number(opt.nominal || 0) : 0;
-             if (this.paidItems.ukt || !this.unlocked.ukt || this.prices.ukt <= 0) {
+             if (this.paidItems.ukt || !this.unlocked.ukt || this.isUktDisabled()) {
                  this.items.ukt = false;
              }
              this.snapToken = null;
-             },
+         },
          onItemChange() {
-             if (this.paidItems.pendaftaran || !this.unlocked.pendaftaran || this.prices.pendaftaran <= 0) this.items.pendaftaran = false;
-             if (this.paidItems.perlengkapan || !this.unlocked.perlengkapan || this.prices.perlengkapan <= 0) this.items.perlengkapan = false;
-             if (this.paidItems.dpp || !this.unlocked.dpp || this.prices.dpp <= 0) this.items.dpp = false;
-             if (this.paidItems.uang_gedung || !this.unlocked.uang_gedung || this.prices.uang_gedung <= 0) this.items.uang_gedung = false;
-             if (this.paidItems.ukt || !this.unlocked.ukt || this.prices.ukt <= 0) this.items.ukt = false;
+             // 1. Biaya Pendaftaran
+             if (this.paidItems.pendaftaran || !this.unlocked.pendaftaran) {
+                 this.items.pendaftaran = false;
+             }
+
+             // 2. Biaya Perlengkapan (berurutan setelah Pendaftaran)
+             if (this.paidItems.perlengkapan || !this.unlocked.perlengkapan || !this.isPendaftaranSatisfied) {
+                 this.items.perlengkapan = false;
+             }
+
+             // 3. DPP (berurutan setelah Perlengkapan)
+             if (this.paidItems.dpp || !this.unlocked.dpp || !this.isPerlengkapanSatisfied) {
+                 this.items.dpp = false;
+             }
+
+             // 4. Uang Gedung (berurutan setelah DPP)
+             if (this.paidItems.uang_gedung || !this.unlocked.uang_gedung || !this.isDppSatisfied) {
+                 this.items.uang_gedung = false;
+             }
+
+             // 5. UKT (berurutan setelah Uang Gedung)
+             if (this.paidItems.ukt || !this.unlocked.ukt || !this.isUangGedungSatisfied) {
+                 this.items.ukt = false;
+             }
+
              this.snapToken = null;
          },
 
@@ -450,7 +518,7 @@
                  const orderedKeys = ['pendaftaran', 'perlengkapan', 'dpp', 'uang_gedung', 'ukt'];
                  const selectedKeys = orderedKeys.filter(k => {
                      if (!this.items[k] || this.paidItems[k] || !this.unlocked[k]) return false;
-                     return (this.prices[k] || 0) > 0;
+                     return true;
                  });
                  if (selectedKeys.length > 0) {
                      payload.items = selectedKeys;
@@ -625,8 +693,8 @@
 
             <!-- 1. Biaya Pendaftaran -->
             <label class="flex items-center justify-between p-3 rounded-2xl border transition select-none"
-                   :class="(paidItems.pendaftaran || prices.pendaftaran <= 0) ? 'bg-slate-50/80 border-slate-200 cursor-not-allowed opacity-85' : 'border-slate-100 hover:bg-slate-50 cursor-pointer'"
-                   @click="if (paidItems.pendaftaran || prices.pendaftaran <= 0) { $event.preventDefault(); return false; }">
+                   :class="paidItems.pendaftaran ? 'bg-slate-50/80 border-slate-200 cursor-not-allowed opacity-85' : 'border-slate-100 hover:bg-slate-50 cursor-pointer'"
+                   @click="if (paidItems.pendaftaran) { $event.preventDefault(); return false; }">
                 <div class="flex items-center gap-3">
                     <input type="checkbox"
                            id="check-pendaftaran"
@@ -634,10 +702,10 @@
                            data-price="{{ $pricePendaftaran }}"
                            x-model="items.pendaftaran"
                            @change="onItemChange()"
-                           :disabled="paidItems.pendaftaran || prices.pendaftaran <= 0"
-                           {{ (!empty($paidItems['pendaftaran']) || $pricePendaftaran <= 0) ? 'disabled' : '' }}
-                           {{ (!empty($initialItems['pendaftaran']) && empty($paidItems['pendaftaran']) && $pricePendaftaran > 0) ? 'checked' : '' }}
-                           class="fee-checkbox w-4 h-4 rounded border-slate-300 text-[#0b3d82] focus:ring-[#0b3d82] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:border-slate-300 disabled:text-slate-400">
+                           :disabled="paidItems.pendaftaran"
+                           {{ (!empty($paidItems['pendaftaran'])) ? 'disabled' : '' }}
+                           {{ (!empty($initialItems['pendaftaran']) && empty($paidItems['pendaftaran'])) ? 'checked' : '' }}
+                           class="fee-checkbox w-4 h-4 rounded border-slate-300 text-[#0b3d82] focus:ring-[#0b3d82] disabled:cursor-not-allowed disabled:checked:bg-[#0b3d82] disabled:checked:border-[#0b3d82] disabled:checked:text-[#0b3d82]">
                     <div>
                         <div class="flex items-center gap-2 flex-wrap">
                             <span class="text-sm font-bold text-slate-900 block">Biaya Pendaftaran</span>
@@ -671,8 +739,8 @@
 
             <!-- 2. Biaya Perlengkapan -->
             <label class="flex items-center justify-between p-3 rounded-2xl border transition select-none"
-                   :class="(paidItems.perlengkapan || prices.perlengkapan <= 0) ? 'bg-slate-50/80 border-slate-200 cursor-not-allowed opacity-85' : 'border-slate-100 hover:bg-slate-50 cursor-pointer'"
-                   @click="if (paidItems.perlengkapan || prices.perlengkapan <= 0) { $event.preventDefault(); return false; }">
+                   :class="isPerlengkapanDisabled() ? 'bg-slate-50/80 border-slate-200 cursor-not-allowed opacity-85' : 'border-slate-100 hover:bg-slate-50 cursor-pointer'"
+                   @click="if (isPerlengkapanDisabled()) { $event.preventDefault(); return false; }">
                 <div class="flex items-center gap-3">
                     <input type="checkbox"
                            id="check-perlengkapan"
@@ -680,10 +748,10 @@
                            data-price="{{ $pricePerlengkapan }}"
                            x-model="items.perlengkapan"
                            @change="onItemChange()"
-                           :disabled="paidItems.perlengkapan || prices.perlengkapan <= 0"
-                           {{ (!empty($paidItems['perlengkapan']) || $pricePerlengkapan <= 0) ? 'disabled' : '' }}
-                           {{ (!empty($initialItems['perlengkapan']) && empty($paidItems['perlengkapan']) && $pricePerlengkapan > 0) ? 'checked' : '' }}
-                           class="fee-checkbox w-4 h-4 rounded border-slate-300 text-[#0b3d82] focus:ring-[#0b3d82] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:border-slate-300 disabled:text-slate-400">
+                           :disabled="isPerlengkapanDisabled()"
+                           {{ (!empty($paidItems['perlengkapan']) || !$pendaftaranSatisfied) ? 'disabled' : '' }}
+                           {{ (!empty($initialItems['perlengkapan']) && empty($paidItems['perlengkapan']) && $pendaftaranSatisfied) ? 'checked' : '' }}
+                           class="fee-checkbox w-4 h-4 rounded border-slate-300 text-[#0b3d82] focus:ring-[#0b3d82] disabled:cursor-not-allowed disabled:checked:bg-[#0b3d82] disabled:checked:border-[#0b3d82] disabled:checked:text-[#0b3d82]">
                     <div>
                         <div class="flex items-center gap-2 flex-wrap">
                             <span class="text-sm font-semibold text-slate-800 block">Biaya Perlengkapan</span>
@@ -706,6 +774,11 @@
                             @endif
                         </div>
                         <span class="text-[11px] text-slate-400">Jas almamater, atribut, dan paket perlengkapan mahasiswa (1x bayar)</span>
+                        <template x-if="!paidItems.perlengkapan && prices.perlengkapan > 0 && !paidItems.pendaftaran && prices.pendaftaran > 0 && !items.pendaftaran">
+                            <span class="text-[10px] text-amber-600 font-medium block mt-0.5">
+                                • Centang Biaya Pendaftaran terlebih dahulu untuk memilih biaya ini
+                            </span>
+                        </template>
                     </div>
                 </div>
                 <div class="text-right shrink-0 ml-3">
@@ -717,8 +790,8 @@
 
             <!-- 3. DPP -->
             <label class="flex items-center justify-between p-3 rounded-2xl border transition select-none"
-                   :class="(paidItems.dpp || prices.dpp <= 0) ? 'bg-slate-50/80 border-slate-200 cursor-not-allowed opacity-85' : 'border-slate-100 hover:bg-slate-50 cursor-pointer'"
-                   @click="if (paidItems.dpp || prices.dpp <= 0) { $event.preventDefault(); return false; }">
+                   :class="isDppDisabled() ? 'bg-slate-50/80 border-slate-200 cursor-not-allowed opacity-85' : 'border-slate-100 hover:bg-slate-50 cursor-pointer'"
+                   @click="if (isDppDisabled()) { $event.preventDefault(); return false; }">
                 <div class="flex items-center gap-3">
                     <input type="checkbox"
                            id="check-dpp"
@@ -727,9 +800,9 @@
                            data-price="{{ $priceDpp }}"
                            x-model="items.dpp"
                            @change="onItemChange()"
-                           :disabled="paidItems.dpp || prices.dpp <= 0"
-                           {{ (!empty($paidItems['dpp']) || $priceDpp <= 0) ? 'disabled' : '' }}
-                           {{ (!empty($initialItems['dpp']) && empty($paidItems['dpp']) && $priceDpp > 0) ? 'checked' : '' }}
+                           :disabled="isDppDisabled()"
+                           {{ (!empty($paidItems['dpp']) || !$perlengkapanSatisfied) ? 'disabled' : '' }}
+                           {{ (empty($paidItems['dpp']) && ($dppBeforeDiscount <= 0 || (!empty($initialItems['dpp']) && $perlengkapanSatisfied))) ? 'checked' : '' }}
                            class="fee-checkbox w-4 h-4 rounded border-slate-300 text-[#0b3d82] focus:ring-[#0b3d82] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:border-slate-300 disabled:text-slate-400">
                     <div>
                         <div class="flex items-center gap-2 flex-wrap">
@@ -748,6 +821,11 @@
                         <span class="text-[11px] text-slate-400">
                             Dana Pengembangan Pendidikan (1x bayar)
                         </span>
+                        <template x-if="!paidItems.dpp && prices.dpp > 0 && !paidItems.perlengkapan && prices.perlengkapan > 0 && !items.perlengkapan">
+                            <span class="text-[10px] text-amber-600 font-medium block mt-0.5">
+                                • Centang Biaya Perlengkapan terlebih dahulu untuk memilih biaya ini
+                            </span>
+                        </template>
                     </div>
                 </div>
                 <div class="text-right shrink-0 ml-3">
@@ -757,10 +835,10 @@
                 </div>
             </label>
 
-            <!-- 4. Uang Gedung -->
+                        <!-- 4. Uang Gedung -->
             <label class="flex items-center justify-between p-3 rounded-2xl border transition select-none"
-                   :class="(paidItems.uang_gedung || prices.uang_gedung <= 0) ? 'bg-slate-50/80 border-slate-200 cursor-not-allowed opacity-85' : 'border-slate-100 hover:bg-slate-50 cursor-pointer'"
-                   @click="if (paidItems.uang_gedung || prices.uang_gedung <= 0) { $event.preventDefault(); return false; }">
+                   :class="isUangGedungDisabled() ? 'bg-slate-50/80 border-slate-200 cursor-not-allowed opacity-85' : 'border-slate-100 hover:bg-slate-50 cursor-pointer'"
+                   @click="if (isUangGedungDisabled()) { $event.preventDefault(); return false; }">
                 <div class="flex items-center gap-3">
                     <input type="checkbox"
                            id="check-uang-gedung"
@@ -768,10 +846,10 @@
                            data-price="{{ $priceUangGedung }}"
                            x-model="items.uang_gedung"
                            @change="onItemChange()"
-                           :disabled="paidItems.uang_gedung || prices.uang_gedung <= 0"
-                           {{ (!empty($paidItems['uang_gedung']) || $priceUangGedung <= 0) ? 'disabled' : '' }}
-                           {{ (!empty($initialItems['uang_gedung']) && empty($paidItems['uang_gedung']) && $priceUangGedung > 0) ? 'checked' : '' }}
-                           class="fee-checkbox w-4 h-4 rounded border-slate-300 text-[#0b3d82] focus:ring-[#0b3d82] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:border-slate-300 disabled:text-slate-400">
+                           :disabled="isUangGedungDisabled()"
+                           {{ (!empty($paidItems['uang_gedung']) || !$dppSatisfied) ? 'disabled' : '' }}
+                           {{ (!empty($initialItems['uang_gedung']) && empty($paidItems['uang_gedung']) && $dppSatisfied) ? 'checked' : '' }}
+                           class="fee-checkbox w-4 h-4 rounded border-slate-300 text-[#0b3d82] focus:ring-[#0b3d82] disabled:cursor-not-allowed disabled:checked:bg-[#0b3d82] disabled:checked:border-[#0b3d82] disabled:checked:text-[#0b3d82]">
                     <div>
                         <div class="flex items-center gap-2 flex-wrap">
                             <span class="text-sm font-semibold text-slate-800 block">Uang Gedung</span>
@@ -789,6 +867,11 @@
                         <span class="text-[11px] text-slate-400">
                             Kontribusi pengembangan gedung & fasilitas kampus (1x bayar)
                         </span>
+                        <template x-if="!paidItems.uang_gedung && prices.uang_gedung > 0 && !isDppSatisfied">
+                            <span class="text-[10px] text-amber-600 font-medium block mt-0.5">
+                                • Centang <span x-text="prices.dpp > 0 ? 'DPP' : (prices.perlengkapan > 0 ? 'Biaya Perlengkapan' : 'Biaya Pendaftaran')"></span> terlebih dahulu untuk memilih biaya ini
+                            </span>
+                        </template>
                     </div>
                 </div>
                 <div class="text-right shrink-0 ml-3">
@@ -798,9 +881,9 @@
                 </div>
             </label>
 
-            <!-- 5. UKT -->
+                        <!-- 5. UKT -->
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-2xl border transition select-none"
-                 :class="(paidItems.ukt || prices.ukt <= 0) ? 'bg-slate-50/80 border-slate-200 opacity-75' : 'border-slate-100 hover:bg-slate-50'">
+                 :class="isUktDisabled() ? 'bg-slate-50/80 border-slate-200 opacity-85 cursor-not-allowed' : 'border-slate-100 hover:bg-slate-50'">
                 <div class="flex items-start sm:items-center gap-3 flex-1 min-w-0">
                     <input type="checkbox"
                            id="check-ukt"
@@ -809,15 +892,15 @@
                            data-price="{{ $priceUkt }}"
                            x-model="items.ukt"
                            @change="onItemChange()"
-                           :disabled="paidItems.ukt || prices.ukt <= 0"
-                           {{ (!empty($paidItems['ukt']) || $priceUkt <= 0) ? 'disabled' : '' }}
-                           {{ (!empty($initialItems['ukt']) && empty($paidItems['ukt']) && $priceUkt > 0) ? 'checked' : '' }}
-                           class="fee-checkbox w-4 h-4 mt-0.5 sm:mt-0 rounded border-slate-300 text-[#0b3d82] focus:ring-[#0b3d82] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:border-slate-300 disabled:text-slate-400 shrink-0 cursor-pointer">
+                           :disabled="isUktDisabled()"
+                           {{ (!empty($paidItems['ukt']) || !$uangGedungSatisfied) ? 'disabled' : '' }}
+                           {{ (!empty($initialItems['ukt']) && empty($paidItems['ukt']) && $uangGedungSatisfied) ? 'checked' : '' }}
+                           class="fee-checkbox w-4 h-4 mt-0.5 sm:mt-0 rounded border-slate-300 text-[#0b3d82] focus:ring-[#0b3d82] disabled:cursor-not-allowed disabled:checked:bg-[#0b3d82] disabled:checked:border-[#0b3d82] disabled:checked:text-[#0b3d82] shrink-0 cursor-pointer">
                     <div class="flex-1 min-w-0 space-y-1.5">
                         <label for="check-ukt"
-                               :class="(paidItems.ukt || prices.ukt <= 0) ? 'cursor-not-allowed' : 'cursor-pointer'"
+                               :class="isUktDisabled() ? 'cursor-not-allowed' : 'cursor-pointer'"
                                class="block"
-                               @click="if (paidItems.ukt || prices.ukt <= 0) { $event.preventDefault(); return false; }">
+                               @click="if (isUktDisabled()) { $event.preventDefault(); return false; }">
                             <div class="flex items-center gap-2 flex-wrap">
                                 <span class="text-sm font-semibold text-slate-800 block">UKT</span>
                                 @if($priceUkt <= 0)
@@ -834,6 +917,11 @@
                             <span class="text-[11px] block text-slate-400">
                                 Uang Kuliah Tunggal sesuai periode yang dipilih
                             </span>
+                            <template x-if="!paidItems.ukt && prices.ukt > 0 && !isUangGedungSatisfied">
+                                <span class="text-[10px] text-amber-600 font-medium block mt-0.5">
+                                    • Centang <span x-text="prices.uang_gedung > 0 ? 'Uang Gedung' : (prices.dpp > 0 ? 'DPP' : (prices.perlengkapan > 0 ? 'Biaya Perlengkapan' : 'Biaya Pendaftaran'))"></span> terlebih dahulu untuk memilih biaya ini
+                                </span>
+                            </template>
                         </label>
 
                         @if(!empty($activeUktOptions))

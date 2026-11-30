@@ -269,8 +269,6 @@ class CamabaAuthController extends Controller
             'asal_sekolah'          => 'required|string|min:2|max:255',
             'password'              => ['required', 'confirmed', Password::min(8)],
             'tahun_akademik_id'     => ['nullable', 'integer', Rule::exists('tahun_akademiks', 'id')->where('status', 'Aktif')],
-            'minat_kuliah'          => 'nullable|string|in:ya,tidak',
-            'minat_miniclass'       => 'nullable|string|in:ya,tidak',
             'agent'                 => 'nullable|string|max:100|regex:/^[a-zA-Z0-9_\-]+$/',
         ], [
             'name.required'              => 'Nama lengkap wajib diisi.',
@@ -378,9 +376,6 @@ class CamabaAuthController extends Controller
                 $prospek = $candidateByPhone;
             }
 
-            $minatKuliah = $validated['minat_kuliah'] ?? 'ya';
-            $minatMiniclass = $validated['minat_miniclass'] ?? 'tidak';
-
             // Dapatkan Tahun Akademik yang dipilih Camaba atau default aktif
             $requestedTaId = !empty($validated['tahun_akademik_id']) ? (int) $validated['tahun_akademik_id'] : null;
             $chosenTa = $requestedTaId ? TahunAkademik::find($requestedTaId) : AkademikService::getAktif();
@@ -412,8 +407,6 @@ class CamabaAuthController extends Controller
                 if (!$prospek->wilayah_id && $wilayahId) {
                     $prospek->wilayah_id = $wilayahId;
                 }
-                $prospek->minat_kuliah = $minatKuliah;
-                $prospek->minat_miniclass = $minatMiniclass;
                 if (empty($prospek->agent) && $agentClean) {
                     $prospek->agent = $agentClean;
                 }
@@ -460,8 +453,6 @@ class CamabaAuthController extends Controller
                     'wilayah_id'       => $wilayahId,
                     'cs_id'            => null,   // JANGAN tetapkan Sales/CS secara otomatis
                     'sales_id'         => null,  // JANGAN tetapkan Sales/CS secara otomatis
-                    'minat_kuliah'     => $minatKuliah,
-                    'minat_miniclass'  => $minatMiniclass,
                     'notes'            => ($agentClean ? 'Pendaftaran via Referral Agent ' . $agentClean . '. ' : 'Pendaftaran mandiri via Portal PMB Online. ') . 'Asal sekolah: ' . trim($validated['asal_sekolah']),
                 ]);
             }

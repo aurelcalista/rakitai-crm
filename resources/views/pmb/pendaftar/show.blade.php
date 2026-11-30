@@ -353,14 +353,6 @@
                             <span class="text-slate-400 block text-[11px]">Asal Sekolah:</span>
                             <span class="font-medium text-slate-700">{{ $pendaftar->sekolah?->nama ?? $pendaftar->school_name ?? '-' }}</span>
                         </div>
-                        <div>
-                            <span class="text-slate-400 block text-[11px]">Minat Kuliah:</span>
-                            <span class="font-medium text-slate-700 capitalize">{{ $pendaftar->minat_kuliah ?? 'ya' }}</span>
-                        </div>
-                        <div>
-                            <span class="text-slate-400 block text-[11px]">Minat Miniclass:</span>
-                            <span class="font-medium text-slate-700 capitalize">{{ $pendaftar->minat_miniclass ?? 'tidak' }}</span>
-                        </div>
                         <div class="col-span-2 pt-2 border-t border-slate-50 flex items-center justify-between">
                             <span class="text-slate-400 text-[11px]">Jalur Referral / Agent:</span>
                             @if(!empty($pendaftar->agent))
@@ -632,6 +624,9 @@
         <!-- =================================================================== -->
         @php
             $berkasData = is_array($pendaftar->berkas_data) ? $pendaftar->berkas_data : [];
+            if (!isset($berkasData['surat_pernyataan']) && isset($berkasData['surat_keterangan'])) {
+                $berkasData['surat_pernyataan'] = $berkasData['surat_keterangan'];
+            }
             $allDocs = $dokumenList ?? \App\Http\Controllers\Pmb\CamabaPortalController::DOKUMEN_PERSYARATAN;
             $mandatoryDocs = array_filter($allDocs, fn($d) => empty($d['is_optional']));
             $totalMandatory = count($mandatoryDocs);
@@ -1032,7 +1027,7 @@
                                 </div>
                                 <div>
                                     <label class="block text-xs font-semibold text-slate-700 mb-1">No. WhatsApp / HP</label>
-                                    <input type="text" name="whatsapp" value="{{ $pendaftar->whatsapp }}" required class="w-full text-xs rounded-xl border border-slate-200 px-3.5 py-2.5 focus:border-blue-500 focus:ring-2 focus:ring-blue-100">
+                                    <input type="number" name="whatsapp" value="{{ $pendaftar->whatsapp }}" required class="w-full text-xs rounded-xl border border-slate-200 px-3.5 py-2.5 focus:border-blue-500 focus:ring-2 focus:ring-blue-100">
                                 </div>
                             </div>
 
@@ -1087,24 +1082,6 @@
                                         </option>
                                     @endforeach
                                 </select>
-                            </div>
-
-                            <!-- Minat Kuliah & Miniclass -->
-                            <div class="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label class="block text-xs font-semibold text-slate-700 mb-1">Minat Kuliah</label>
-                                    <select name="minat_kuliah" class="w-full text-xs rounded-xl border border-slate-200 px-3.5 py-2.5">
-                                        <option value="ya" {{ ($pendaftar->minat_kuliah ?? 'ya') === 'ya' ? 'selected' : '' }}>Ya</option>
-                                        <option value="tidak" {{ ($pendaftar->minat_kuliah ?? '') === 'tidak' ? 'selected' : '' }}>Tidak</option>
-                                    </select>
-                                </div>
-                                <div>
-                                    <label class="block text-xs font-semibold text-slate-700 mb-1">Minat Miniclass</label>
-                                    <select name="minat_miniclass" class="w-full text-xs rounded-xl border border-slate-200 px-3.5 py-2.5">
-                                        <option value="tidak" {{ ($pendaftar->minat_miniclass ?? 'tidak') === 'tidak' ? 'selected' : '' }}>Tidak</option>
-                                        <option value="ya" {{ ($pendaftar->minat_miniclass ?? '') === 'ya' ? 'selected' : '' }}>Ya</option>
-                                    </select>
-                                </div>
                             </div>
 
                             <!-- Catatan -->

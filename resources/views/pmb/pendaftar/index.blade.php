@@ -310,8 +310,6 @@
                             <th class="py-3.5 px-3 text-center">STATUS FORMULIR</th>
                             <th class="py-3.5 px-3 text-center">STATUS BERKAS</th>
                             <th class="py-3.5 px-3 text-center">STATUS UJIAN</th>
-                            <th class="py-3.5 px-2 text-center">MINAT KULIAH</th>
-                            <th class="py-3.5 px-2 text-center">MINAT MINICLASS</th>
                             <th class="py-3.5 px-3 text-center">TGL DAFTAR</th>
                             <th class="py-3.5 px-3 text-center">AKSI</th>
                         </tr>
@@ -470,16 +468,6 @@
                                     @endif
                                 </td>
 
-                                <!-- Minat Kuliah -->
-                                <td class="py-4 px-2 text-center text-slate-700 font-semibold lowercase">
-                                    {{ $p->minat_kuliah ?: 'ya' }}
-                                </td>
-
-                                <!-- Minat Miniclass -->
-                                <td class="py-4 px-2 text-center text-slate-700 font-semibold lowercase">
-                                    {{ $p->minat_miniclass ?: 'tidak' }}
-                                </td>
-
                                 <!-- Tanggal Daftar -->
                                 <td class="py-4 px-3 text-center text-slate-500 whitespace-nowrap font-medium text-[11px]">
                                     {{ $p->created_at ? $p->created_at->format('d M Y') : '-' }}
@@ -514,9 +502,7 @@
                                                 status_formulir: '{{ $p->status_formulir ?? 'Belum Isi' }}',
                                                 status_berkas: '{{ $p->status_berkas ?? 'Belum Upload' }}',
                                                 status_ujian: '{{ $p->status_ujian ?? 'Belum Mengerjakan' }}',
-                                                nilai_ujian: '{{ $p->nilai_ujian ?? '' }}',
-                                                minat_kuliah: '{{ $p->minat_kuliah ?? 'ya' }}',
-                                                minat_miniclass: '{{ $p->minat_miniclass ?? 'tidak' }}'
+                                                nilai_ujian: '{{ $p->nilai_ujian ?? '' }}'
                                             })"
                                             class="w-7 h-7 rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-500 hover:text-white flex items-center justify-center transition border border-amber-200 cursor-pointer shadow-2xs"
                                             title="Edit Data Pendaftar"
@@ -622,7 +608,7 @@
                         </div>
                         <div>
                             <label class="block text-xs font-bold text-slate-700 mb-1">No. WhatsApp / HP *</label>
-                            <input type="text" name="whatsapp" x-model="selectedPendaftar.whatsapp" required class="w-full text-xs rounded-xl border border-slate-200 px-3.5 py-2.5 text-slate-800 focus:border-[#0b3d82] focus:ring-2 focus:ring-blue-100">
+                            <input type="number" name="whatsapp" x-model="selectedPendaftar.whatsapp" required class="w-full text-xs rounded-xl border border-slate-200 px-3.5 py-2.5 text-slate-800 focus:border-[#0b3d82] focus:ring-2 focus:ring-blue-100">
                         </div>
                     </div>
 
@@ -672,25 +658,9 @@
                         </div>
                     </div>
 
-                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                        <div>
-                            <label class="block text-xs font-bold text-slate-700 mb-1">Nilai Ujian (0-100)</label>
-                            <input type="number" step="0.01" name="nilai_ujian" x-model="selectedPendaftar.nilai_ujian" placeholder="misal: 85.50" class="w-full text-xs rounded-xl border border-slate-200 px-3 py-2 text-slate-800 focus:border-[#0b3d82] focus:ring-2 focus:ring-blue-100">
-                        </div>
-                        <div>
-                            <label class="block text-xs font-bold text-slate-700 mb-1">Minat Kuliah</label>
-                            <select name="minat_kuliah" x-model="selectedPendaftar.minat_kuliah" class="w-full text-xs rounded-xl border border-slate-200 px-3 py-2 text-slate-800 focus:border-[#0b3d82] focus:ring-2 focus:ring-blue-100">
-                                <option value="ya">ya</option>
-                                <option value="tidak">tidak</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label class="block text-xs font-bold text-slate-700 mb-1">Minat Miniclass</label>
-                            <select name="minat_miniclass" x-model="selectedPendaftar.minat_miniclass" class="w-full text-xs rounded-xl border border-slate-200 px-3 py-2 text-slate-800 focus:border-[#0b3d82] focus:ring-2 focus:ring-blue-100">
-                                <option value="ya">ya</option>
-                                <option value="tidak">tidak</option>
-                            </select>
-                        </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">Nilai Ujian (0-100)</label>
+                        <input type="number" step="0.01" name="nilai_ujian" x-model="selectedPendaftar.nilai_ujian" placeholder="misal: 85.50" class="w-full text-xs rounded-xl border border-slate-200 px-3 py-2 text-slate-800 focus:border-[#0b3d82] focus:ring-2 focus:ring-blue-100">
                     </div>
 
                     <div class="flex items-center justify-end gap-2.5 pt-4 border-t border-slate-100">

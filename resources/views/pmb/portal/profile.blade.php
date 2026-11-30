@@ -103,9 +103,9 @@
 
                     <div>
                         <label class="block text-xs font-bold text-slate-700 mb-1.5">Nomor WhatsApp / HP</label>
-                        <input type="text" name="whatsapp" value="{{ old('whatsapp', $user->phone) }}" required placeholder="+6281234567890"
+                        <input type="number" name="whatsapp" value="{{ old('whatsapp', $user->phone) }}" required placeholder="081234567890"
                                class="w-full text-xs font-semibold rounded-xl border border-slate-200 px-3.5 py-2.5 bg-slate-50/70 text-slate-800 focus:bg-white focus:border-[#0b3d82] focus:ring-2 focus:ring-blue-100 transition shadow-2xs">
-                        <p class="text-[10px] text-slate-400 mt-1">Gunakan format internasional: +628xxxxxxxx</p>
+                        <p class="text-[10px] text-slate-400 mt-1">Gunakan format angka: 08xxxxxxxx / 628xxxxxxxx</p>
                         @error('whatsapp')
                             <p class="text-[11px] text-rose-600 font-semibold mt-1">{{ $message }}</p>
                         @enderror

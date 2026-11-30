@@ -1,10 +1,17 @@
 @php $pageTitle = 'Data Program Studi'; @endphp
+{{-- Jenjang filter moved inside component (see later) --}}
 
 <x-app-layout :title="'Data Prodi - CRM UCIC'">
 
     <div class="space-y-6" x-data="{
         modalAdd: false, modalEdit: false, modalDetail: false,
         selectedProdi: null, searchQuery: '', filterFakultas: 'all', filterJenjang: 'all',
+            chosenUktPeriod: '6_bulan',
+            get selectedUktNominal() {
+                if (!this.selectedProdi || !this.selectedProdi.ukt_options) return 0;
+                const opt = this.selectedProdi.ukt_options[this.chosenUktPeriod];
+                return opt ? opt.nominal : 0;
+            },
         currentPage: 1,
         perPage: 25,
         prodi: {{ json_encode($prodi) }},

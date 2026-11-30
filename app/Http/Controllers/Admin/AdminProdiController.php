@@ -30,7 +30,7 @@ class AdminProdiController extends Controller
                 if ($cleanPf !== '') {
                     \App\Models\MasterData::firstOrCreate(
                         ['type' => 'fakultas', 'nama' => $cleanPf],
-                        ['status' => 'Aktif']
+                        ['kode' => 'FAK-' . strtoupper(\Illuminate\Support\Str::slug($cleanPf, '-')), 'status' => 'Aktif']
                     );
                 }
             }
@@ -56,10 +56,12 @@ class AdminProdiController extends Controller
         $nama   = trim($validated['nama']);
         $status = $validated['status'] ?? 'Aktif';
 
-        \App\Models\MasterData::updateOrCreate(
-            ['type' => 'fakultas', 'nama' => $nama],
-            ['status' => $status]
-        );
+        $fakultas = \App\Models\MasterData::firstOrNew(['type' => 'fakultas', 'nama' => $nama]);
+        if (!$fakultas->exists) {
+            $fakultas->kode = 'FAK-' . strtoupper(\Illuminate\Support\Str::slug($nama, '-'));
+        }
+        $fakultas->status = $status;
+        $fakultas->save();
 
         return redirect()->back()->with('success', "Fakultas '{$nama}' berhasil disimpan!");
     }

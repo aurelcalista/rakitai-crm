@@ -81,8 +81,6 @@ class FormPendaftaranOnlineCsTest extends TestCase
             'asal_sekolah'          => 'SMAN 1 Cirebon',
             'password'              => 'P@ssw0rd123',
             'password_confirmation' => 'P@ssw0rd123',
-            'minat_kuliah'          => 'ya',
-            'minat_miniclass'       => 'ya',
         ];
 
         $response = $this->post(route('pmb.register.post'), $payload);

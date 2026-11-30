@@ -181,13 +181,21 @@ class PmbPendaftarController extends Controller
      */
     public function viewDokumen(Request $request, $id, string $type)
     {
-        $allowedKeys = array_keys(CamabaPortalController::DOKUMEN_PERSYARATAN);
+        if ($type === 'surat_keterangan') {
+            $type = 'surat_pernyataan';
+        }
+
+        $allowedKeys = array_unique(array_merge(array_keys(CamabaPortalController::DOKUMEN_PERSYARATAN), ['surat_keterangan']));
         if (!in_array($type, $allowedKeys)) {
             abort(404, 'Jenis dokumen tidak valid.');
         }
 
         $pendaftar = Prospek::findOrFail($id);
         $berkasData = is_array($pendaftar->berkas_data) ? $pendaftar->berkas_data : [];
+
+        if (empty($berkasData[$type]['file_path']) && $type === 'surat_pernyataan' && !empty($berkasData['surat_keterangan']['file_path'])) {
+            $type = 'surat_keterangan';
+        }
 
         if (empty($berkasData[$type]['file_path'])) {
             abort(404, 'Dokumen belum diunggah oleh calon mahasiswa.');
@@ -211,7 +219,11 @@ class PmbPendaftarController extends Controller
      */
     public function verifyDokumen(Request $request, $id, string $type)
     {
-        $allowedKeys = array_keys(CamabaPortalController::DOKUMEN_PERSYARATAN);
+        if ($type === 'surat_keterangan') {
+            $type = 'surat_pernyataan';
+        }
+
+        $allowedKeys = array_unique(array_merge(array_keys(CamabaPortalController::DOKUMEN_PERSYARATAN), ['surat_keterangan']));
         if (!in_array($type, $allowedKeys)) {
             abort(404, 'Jenis dokumen tidak valid.');
         }
@@ -219,7 +231,12 @@ class PmbPendaftarController extends Controller
         $pendaftar = Prospek::findOrFail($id);
         $berkasData = is_array($pendaftar->berkas_data) ? $pendaftar->berkas_data : [];
 
-        if (empty($berkasData[$type]['file_path'])) {
+        $targetKey = $type;
+        if (empty($berkasData[$targetKey]['file_path']) && $type === 'surat_pernyataan' && !empty($berkasData['surat_keterangan']['file_path'])) {
+            $targetKey = 'surat_keterangan';
+        }
+
+        if (empty($berkasData[$targetKey]['file_path'])) {
             return redirect()->back()->with('error', 'Dokumen belum diunggah oleh calon mahasiswa.');
         }
 
@@ -266,8 +283,6 @@ class PmbPendaftarController extends Controller
             'status_berkas' => 'nullable|in:Belum Upload,Pending,Sudah Upload',
             'status_ujian' => 'nullable|in:Belum Mengerjakan,Sudah Mengerjakan',
             'nilai_ujian' => 'nullable|numeric|min:0|max:100',
-            'minat_kuliah' => 'nullable|in:ya,tidak',
-            'minat_miniclass' => 'nullable|in:ya,tidak',
             'notes' => 'nullable|string',
         ]);
 
@@ -430,8 +445,6 @@ class PmbPendaftarController extends Controller
                 'Status Ujian',
                 'Nilai Ujian',
                 'Tanggal Ujian',
-                'Minat Kuliah',
-                'Minat Miniclass',
                 'Tanggal Daftar',
             ]);
 
@@ -453,8 +466,6 @@ class PmbPendaftarController extends Controller
                     $p->status_ujian ?? 'Belum Mengerjakan',
                     $p->nilai_ujian !== null ? number_format($p->nilai_ujian, 2) : '-',
                     $p->tanggal_ujian ? $p->tanggal_ujian->format('d M Y H:i') : '-',
-                    $p->minat_kuliah ?? 'ya',
-                    $p->minat_miniclass ?? 'tidak',
                     $p->created_at ? $p->created_at->format('d M Y') : '-',
                 ]);
             }

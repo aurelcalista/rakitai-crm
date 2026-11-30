@@ -76,8 +76,6 @@ class CamabaPortalTest extends TestCase
             'asal_sekolah'          => 'SMAN 1 Cirebon',
             'password'              => 'P@ssw0rd123',
             'password_confirmation' => 'P@ssw0rd123',
-            'minat_kuliah'          => 'ya',
-            'minat_miniclass'       => 'ya',
         ];
 
         $response = $this->post(route('pmb.register.post'), $payload);
@@ -103,8 +101,6 @@ class CamabaPortalTest extends TestCase
             'status_formulir' => 'Belum Isi',
             'status_berkas'   => 'Belum Upload',
             'status_ujian'    => 'Belum Mengerjakan',
-            'minat_kuliah'    => 'ya',
-            'minat_miniclass' => 'ya',
         ]);
     }
 
@@ -242,8 +238,6 @@ class CamabaPortalTest extends TestCase
             'whatsapp'        => '+6289876543210',
             'asal_sekolah'    => 'SMKN 1 Kedawung',
             'prodi_id'        => $prodi->id,
-            'minat_kuliah'    => 'ya',
-            'minat_miniclass' => 'tidak',
             // Attempt to maliciously inject internal CRM status
             'status'          => 'Closing',
             'stage_number'    => 5,
@@ -372,8 +366,6 @@ class CamabaPortalTest extends TestCase
             'tipe_kelas'            => 'Reguler',
             'informasi_pendaftaran' => 'Media Sosial UCIC',
             'kode_referal'          => 'CIC-AGEN-123',
-            'minat_kuliah'          => 'ya',
-            'minat_miniclass'       => 'ya',
         ];
 
         $postResponse = $this->actingAs($camaba)->post(route('pmb.akun.form-pendaftaran.update'), $formDataPayload);
@@ -415,11 +407,54 @@ class CamabaPortalTest extends TestCase
         ]);
 
         $response = $this->actingAs($camaba)->get(route('pmb.akun.ujian'));
+        $response->assertRedirect(route('pmb.akun.dashboard'));
+
+        $dashResponse = $this->actingAs($camaba)->get(route('pmb.akun.dashboard'));
+        $dashResponse->assertDontSee('Tes Potensi Akademik');
+    }
+
+    /**
+     * Test 13: Halaman pembayaran memberlakukan dependensi pemilihan biaya berurutan secara lengkap:
+     * Pendaftaran -> Perlengkapan -> DPP -> Uang Gedung -> UKT.
+     */
+    public function test_camaba_payment_page_enforces_full_sequential_fee_dependencies(): void
+    {
+        $camaba = User::create([
+            'name'     => 'Sequential Tester',
+            'email'    => 'sequential@example.com',
+            'role'     => 'Camaba',
+            'status'   => 'Aktif',
+            'password' => Hash::make('password123'),
+        ]);
+
+        $prodi = Prodi::where('kode', 'TI')->first();
+
+        $prospek = Prospek::create([
+            'user_id'         => $camaba->id,
+            'name'            => 'Sequential Tester',
+            'email'           => 'sequential@example.com',
+            'whatsapp'        => '+6281233449999',
+            'status'          => 'BARU',
+            'stage_number'    => 1,
+            'prodi_id'        => $prodi->id,
+            'status_formulir' => 'Sudah Isi',
+        ]);
+
+        $response = $this->actingAs($camaba)->get(route('pmb.akun.bayar'));
+
         $response->assertStatus(200);
-        $response->assertSee('Instruksi Ujian Online CBT');
-        $response->assertSee('Tes Potensi Akademik');
-        $response->assertSee('45 Menit');
-        $response->assertSee('15 Soal');
-        $response->assertSee('Mulai Ujian Sekarang');
+
+        // Pastikan helper method & reactive getter Alpine untuk dependensi berurutan dirender di Blade
+        $response->assertSee('isPerlengkapanDisabled()', false);
+        $response->assertSee('isDppDisabled()', false);
+        $response->assertSee('isUangGedungDisabled()', false);
+        $response->assertSee('isUktDisabled()', false);
+        $response->assertSee('isPendaftaranSatisfied', false);
+        $response->assertSee('isPerlengkapanSatisfied', false);
+        $response->assertSee('isDppSatisfied', false);
+        $response->assertSee('isUangGedungSatisfied', false);
+        $response->assertSee('Centang Biaya Pendaftaran terlebih dahulu');
+        $response->assertSee('Centang Biaya Perlengkapan terlebih dahulu');
+        $response->assertSee('terlebih dahulu untuk memilih biaya ini');
     }
 }

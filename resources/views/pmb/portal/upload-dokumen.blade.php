@@ -166,7 +166,54 @@
     <!-- 2. DAFTAR KARTU DOKUMEN: Berjejer & Ringkas (2 Kolom Grid)         -->
     <!-- Mengurangi tinggi kartu agar tidak memakan ruang dan minim scroll  -->
     <!-- =================================================================== -->
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+    <div x-data="{
+            batchFiles: {},
+            isSubmitting: false,
+            get batchCount() {
+                return Object.keys(this.batchFiles).length;
+            },
+            trackFile(key, event) {
+                if (event.target.files && event.target.files.length > 0) {
+                    this.batchFiles[key] = event.target.files[0].name;
+                } else {
+                    delete this.batchFiles[key];
+                }
+            },
+            untrackFile(key) {
+                delete this.batchFiles[key];
+            },
+            submitBatch() {
+                if (this.batchCount === 0) return;
+                this.isSubmitting = true;
+
+                const form = document.createElement('form');
+                form.method = 'POST';
+                form.action = '{{ route("pmb.akun.upload-dokumen.batch") }}';
+                form.enctype = 'multipart/form-data';
+                form.style.display = 'none';
+
+                const csrf = document.createElement('input');
+                csrf.type = 'hidden';
+                csrf.name = '_token';
+                csrf.value = '{{ csrf_token() }}';
+                form.appendChild(csrf);
+
+                // Kumpulkan semua file input dari kartu-kartu yang punya file terpilih tapi belum di-submit
+                for (const key of Object.keys(this.batchFiles)) {
+                    const origInput = document.getElementById('file_input_' + key);
+                    if (origInput && origInput.files.length > 0) {
+                        const clone = origInput.cloneNode(true);
+                        clone.name = 'dokumen_files[' + key + ']';
+                        form.appendChild(clone);
+                    }
+                }
+
+                document.body.appendChild(form);
+                form.submit();
+            }
+        }"
+        class="space-y-5">
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5" @batch-file-change.window="trackFile($event.detail.key, $event.detail.event)" @batch-file-remove.window="untrackFile($event.detail.key)">
         @foreach($dokumenList as $key => $doc)
             @php
                 $isUploaded = !empty($berkasData[$key]['file_path']);
@@ -300,13 +347,40 @@
                                 </li>
                             @endforeach
                         </ul>
-                        @if(in_array($key, ['ijazah', 'transkrip', 'prestasi', 'surat_keterangan']))
+                        @if(in_array($key, ['ijazah', 'transkrip', 'prestasi', 'surat_pernyataan', 'surat_keterangan']))
                             <div class="pt-1 border-t border-amber-200/70 text-[10px] text-amber-800 font-medium flex items-center gap-1.5 bg-amber-50/70 p-1.5 rounded-lg border border-amber-200/50">
                                 <span class="shrink-0 text-xs">📄</span>
                                 <span>Lebih dari 2 lembar? <strong>Gunakan format PDF (satukan jadi 1 file)</strong></span>
                             </div>
                         @endif
                     </div>
+
+                    @if($key === 'surat_pernyataan' || $key === 'surat_keterangan')
+                        <!-- Template Callout Box untuk Surat Pernyataan -->
+                        <div class="p-3 rounded-xl bg-gradient-to-r from-sky-50 via-blue-50/70 to-indigo-50 border border-blue-200/90 text-left space-y-2">
+                            <div class="flex items-center justify-between gap-2 flex-wrap">
+                                <div class="flex items-center gap-1.5">
+                                    <span class="text-sm">📝</span>
+                                    <span class="text-xs font-bold text-[#0b3d82]">Template Surat Pernyataan</span>
+                                </div>
+                                <span class="text-[10px] font-bold text-blue-700 bg-white px-2 py-0.5 rounded-full border border-blue-200 shadow-2xs">
+                                    Wajib Materai Rp 10.000
+                                </span>
+                            </div>
+                            <p class="text-[11px] text-slate-600 leading-relaxed">
+                                Gunakan template resmi surat pernyataan orang tua/wali UCIC. Unduh template, isi data, tanda tangan di atas materai Rp10.000, lalu unggah di sini.
+                            </p>
+                            <div class="pt-1">
+                                <a href="{{ route('pmb.akun.dokumen.template', 'surat_pernyataan') }}"
+                                   class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#0b3d82] hover:bg-[#072b5c] text-white shadow-xs transition cursor-pointer">
+                                    <svg class="w-3.5 h-3.5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                                    </svg>
+                                    <span>Unduh Template (.doc)</span>
+                                </a>
+                            </div>
+                        </div>
+                    @endif
                 </div>
 
                 <!-- Sisi Bawah: File Terunggah & Aksi Upload -->
@@ -373,7 +447,8 @@
                             <input type="file"
                                    name="dokumen_file"
                                    x-ref="fileInput"
-                                   @change="handleFileChange($event)"
+                                   id="file_input_{{ $key }}"
+                                   @change="handleFileChange($event); $dispatch('batch-file-change', { key: '{{ $key }}', event: $event })"
                                    accept="{{ $doc['mimes'] === 'jpg,jpeg,png' ? '.jpg,.jpeg,.png,image/jpeg,image/png' : '.jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf' }}"
                                    class="hidden">
 
@@ -393,7 +468,7 @@
                             <div x-show="fileSelected" class="space-y-2 bg-blue-50/70 p-3 rounded-xl border border-blue-200 text-left">
                                 <div class="flex items-center justify-between text-[11px]">
                                     <span class="text-slate-600 font-medium">File siap:</span>
-                                    <button type="button" @click="fileSelected = false; fileName = ''; $refs.fileInput.value = ''" class="text-rose-600 hover:underline font-bold text-[10px]">
+                                    <button type="button" @click="fileSelected = false; fileName = ''; $refs.fileInput.value = ''; $dispatch('batch-file-remove', { key: '{{ $key }}' })" class="text-rose-600 hover:underline font-bold text-[10px]">
                                         Batalkan
                                     </button>
                                 </div>
@@ -417,6 +492,48 @@
 
             </div>
         @endforeach
+    </div>
+
+    <!-- Tombol Upload Semua Sekaligus -->
+    <div x-show="batchCount > 0" x-cloak x-transition
+         class="bg-gradient-to-r from-blue-50/80 via-indigo-50/50 to-slate-50 rounded-2xl p-4 sm:p-5 border border-blue-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-[#0b3d82] text-white flex items-center justify-center shrink-0 shadow-xs">
+                <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
+                </svg>
+            </div>
+            <div>
+                <span class="text-sm font-bold text-slate-800 block">
+                    <span x-text="batchCount"></span> dokumen siap diunggah
+                </span>
+                <span class="text-[11px] text-slate-500">Klik tombol di samping untuk mengirim semuanya bersamaan</span>
+            </div>
+        </div>
+
+        <button type="button"
+                @click="submitBatch()"
+                :disabled="isSubmitting"
+                class="w-full sm:w-auto px-6 py-3 rounded-xl font-bold text-xs sm:text-sm bg-[#0b3d82] hover:bg-[#072b5c] text-white flex items-center justify-center gap-2 shadow-xs transition active:scale-[0.99] cursor-pointer shrink-0">
+            <template x-if="!isSubmitting">
+                <div class="flex items-center gap-2">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
+                    </svg>
+                    <span>Unggah Semua Sekaligus</span>
+                </div>
+            </template>
+            <template x-if="isSubmitting">
+                <div class="flex items-center gap-2">
+                    <svg class="animate-spin h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                    <span>Sedang Mengunggah...</span>
+                </div>
+            </template>
+        </button>
+    </div>
     </div>
 
     <!-- =================================================================== -->
@@ -453,5 +570,5 @@
         </svg>
     </button>
 
-</div>
+    </div>
 @endsection

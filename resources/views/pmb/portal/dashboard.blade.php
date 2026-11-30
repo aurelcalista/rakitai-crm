@@ -6,12 +6,47 @@
 <div class="space-y-6">
 
     @php
-        $isPaid = ($transaksiAktif?->payment_status ?? '') === \App\Models\Transaksi::STATUS_VERIFIED;
         $isFormFilled = !empty($prospek->prodi_id) && ($prospek->status_formulir ?? '') === 'Sudah Isi';
-        $isUjianDone = ($prospek->status_ujian ?? '') === 'Sudah Mengerjakan';
+
+        // Evaluasi Pembayaran Full (Lunas)
+        $catalog = \App\Services\MidtransService::getBiayaCatalog($prospek ?? null);
+        $paidItems = \App\Services\MidtransService::resolvePaidItems($prospek ?? null);
+        $isPaymentFull = false;
+
+        if ($prospek && $isFormFilled) {
+            $isLunasDirect = ($prospek->isMabaLunas() ?? false) || (strtoupper($prospek->status ?? '') === 'LUNAS');
+            if ($isLunasDirect) {
+                $isPaymentFull = true;
+            } else {
+                // Semua komponen PMB harus sudah dibayar ATAU harganya gratis / Rp 0
+                $isPaymentFull = collect(['pendaftaran', 'perlengkapan', 'dpp', 'uang_gedung', 'ukt'])->every(function($comp) use ($catalog, $paidItems) {
+                    if (!empty($paidItems[$comp])) {
+                        return true;
+                    }
+                    $price = $comp === 'dpp'
+                        ? (int) ($catalog['dpp']['base_price'] ?? ($catalog['dpp']['price'] ?? 0))
+                        : (int) ($catalog[$comp]['price'] ?? 0);
+                    return $price <= 0;
+                });
+            }
+        }
+        $isPaid = $isPaymentFull;
+
+        // Evaluasi Upload Dokumen Persyaratan Lengkap
         $berkasData = is_array($prospek?->berkas_data) ? $prospek->berkas_data : [];
-        $uploadedDocsCount = count(array_filter($berkasData, fn($d) => !empty($d['file_path'])));
-        $isBerkasUploaded = ($prospek?->status_berkas ?? '') === 'Sudah Upload' || $uploadedDocsCount >= 7;
+        if (!isset($berkasData['surat_pernyataan']) && isset($berkasData['surat_keterangan'])) {
+            $berkasData['surat_pernyataan'] = $berkasData['surat_keterangan'];
+        }
+        $dokumenList = \App\Http\Controllers\Pmb\CamabaPortalController::DOKUMEN_PERSYARATAN;
+        $mandatoryDocs = array_filter($dokumenList, fn($d) => empty($d['is_optional']));
+        $totalMandatoryDocs = count($mandatoryDocs);
+        $uploadedDocsCount = 0;
+        foreach ($mandatoryDocs as $key => $doc) {
+            if (!empty($berkasData[$key]['file_path'])) {
+                $uploadedDocsCount++;
+            }
+        }
+        $isBerkasUploaded = ($prospek?->status_berkas ?? '') === 'Sudah Upload' || ($totalMandatoryDocs > 0 && $uploadedDocsCount >= $totalMandatoryDocs);
     @endphp
 
     <!-- Card 1: Banner Sambutan (Matching Screenshot 1) -->
@@ -53,8 +88,8 @@
         </div>
     </div>
 
-    <!-- Card 3: 4 Action Grid Cards with Big Circular Icons (Matching Screenshot 1) -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+    <!-- Card 3: 3 Action Grid Cards with Big Circular Icons -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5">
         <!-- 1. Form Pendaftaran -->
         <a href="{{ route('pmb.akun.form-pendaftaran') }}"
            class="group bg-white rounded-3xl p-7 border border-slate-200/90 shadow-sm hover:shadow-md transition text-center flex flex-col items-center justify-between">
@@ -79,25 +114,7 @@
             </div>
         </a>
 
-        <!-- 2. Tes Potensi Akademik -->
-        <a href="{{ route('pmb.akun.ujian') }}"
-           class="group bg-white rounded-3xl p-7 border border-slate-200/90 shadow-sm hover:shadow-md transition text-center flex flex-col items-center justify-between cursor-pointer">
-            <div class="w-18 h-18 rounded-full {{ $isUjianDone ? 'bg-[#16a34a]' : 'bg-[#0b3d82]' }} text-white flex items-center justify-center mb-5 shadow-xs group-hover:scale-105 transition">
-                <svg class="w-9 h-9" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
-                </svg>
-            </div>
-            <div>
-                <h3 class="text-base font-bold text-slate-900 group-hover:text-[#0b3d82] transition font-display">
-                    Tes Potensi Akademik
-                </h3>
-                <span class="text-xs text-slate-500 mt-1 block">
-                    {{ $isUjianDone ? 'Ujian Telah Selesai' : 'Silahkan Mengikuti Ujian' }}
-                </span>
-            </div>
-        </a>
-
-        <!-- 3. Pembayaran -->
+        <!-- 2. Pembayaran -->
         @if(!$isFormFilled)
             <a href="{{ route('pmb.akun.profil') }}"
                title="Harap lengkapi formulir pendaftaran dan pilih program studi terlebih dahulu"
@@ -120,16 +137,22 @@
             <a href="{{ route('pmb.akun.bayar') }}"
                class="group bg-white rounded-3xl p-7 border border-slate-200/90 shadow-sm hover:shadow-md transition text-center flex flex-col items-center justify-between">
                 <div class="w-18 h-18 rounded-full {{ $isPaid ? 'bg-[#16a34a]' : 'bg-[#0b3d82]' }} text-white flex items-center justify-center mb-5 shadow-xs group-hover:scale-105 transition">
-                    <svg class="w-9 h-9" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/>
-                    </svg>
+                    @if($isPaid)
+                        <svg class="w-9 h-9" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.8" d="M5 13l4 4L19 7"/>
+                        </svg>
+                    @else
+                        <svg class="w-9 h-9" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/>
+                        </svg>
+                    @endif
                 </div>
                 <div>
                     <h3 class="text-base font-bold text-slate-900 group-hover:text-[#0b3d82] transition font-display">
                         Pembayaran
                     </h3>
                     <span class="text-xs {{ $isPaid ? 'text-emerald-600 font-semibold' : 'text-slate-500' }} mt-1 block">
-                        {{ $isPaid ? 'Lunas Terverifikasi' : 'Silahkan Lakukan Pembayaran' }}
+                        {{ $isPaid ? 'Sudah Diselesaikan' : 'Silahkan Lakukan Pembayaran' }}
                     </span>
                 </div>
             </a>
@@ -138,17 +161,23 @@
         <!-- 4. Upload Dokumen -->
         <a href="{{ route('pmb.akun.upload-dokumen') }}"
            class="group bg-white rounded-3xl p-7 border border-slate-200/90 shadow-sm hover:shadow-md transition text-center flex flex-col items-center justify-between cursor-pointer">
-            <div class="w-18 h-18 rounded-full {{ $isBerkasUploaded ? 'bg-[#16a34a]' : 'bg-[#0b3d82]' }} text-white flex items-center justify-center mb-5 shadow-xs group-hover:scale-105 transition">
-                <svg class="w-9 h-9" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
-                </svg>
-            </div>
+                <div class="w-18 h-18 rounded-full {{ $isBerkasUploaded ? 'bg-[#16a34a]' : 'bg-[#0b3d82]' }} text-white flex items-center justify-center mb-5 shadow-xs group-hover:scale-105 transition">
+                    @if($isBerkasUploaded)
+                        <svg class="w-9 h-9" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.8" d="M5 13l4 4L19 7"/>
+                        </svg>
+                    @else
+                        <svg class="w-9 h-9" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+                        </svg>
+                    @endif
+                </div>
             <div>
                 <h3 class="text-base font-bold text-slate-900 group-hover:text-[#0b3d82] transition font-display">
                     Upload Dokumen
                 </h3>
-                <span class="text-xs text-slate-500 mt-1 block">
-                    {{ $isBerkasUploaded ? 'Sudah Diupload' : ($uploadedDocsCount > 0 ? "{$uploadedDocsCount}/7 Diupload" : 'Silahkan Upload Dokumen') }}
+                <span class="text-xs {{ $isBerkasUploaded ? 'text-emerald-600 font-semibold' : 'text-slate-500' }} mt-1 block">
+                    {{ $isBerkasUploaded ? 'Sudah Diselesaikan' : ($uploadedDocsCount > 0 ? "{$uploadedDocsCount}/{$totalMandatoryDocs} Diupload" : 'Silahkan Upload Dokumen') }}
                 </span>
             </div>
         </a>
@@ -201,40 +230,25 @@
                 </span>
             </div>
 
-            <!-- Step 3: Tes Potensi Akademik (Berlangsung / Selesai) -->
-            <a href="{{ route('pmb.akun.ujian') }}"
-               class="bg-white rounded-2xl p-4 sm:p-5 border-l-4 {{ $isUjianDone ? 'border-l-[#16a34a]' : 'border-l-[#0b3d82]' }} border-y border-r border-slate-200/90 shadow-2xs flex items-center justify-between gap-4 hover:bg-slate-50 transition cursor-pointer">
-                <div class="flex items-center gap-4">
-                    <div class="w-10 h-10 rounded-full {{ $isUjianDone ? 'bg-[#16a34a]' : 'bg-[#0b3d82]' }} text-white flex items-center justify-center shrink-0">
-                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
-                        </svg>
-                    </div>
-                    <div>
-                        <h4 class="text-sm font-bold text-slate-900 font-display">Tes Potensi Akademik</h4>
-                        <p class="text-xs text-slate-500 mt-0.5">
-                            Silakan ikuti Tes Potensi Akademik (15 soal, 45 menit)
-                        </p>
-                    </div>
-                </div>
-                <span class="px-3 py-1 rounded-md text-xs font-bold {{ $isUjianDone ? 'bg-[#dcfce7] text-[#15803d]' : 'bg-[#dbeafe] text-[#1d4ed8]' }}">
-                    {{ $isUjianDone ? 'Selesai' : 'Berlangsung' }}
-                </span>
-            </a>
-
-            <!-- Step 4: Upload Dokumen (Berlangsung / Selesai) -->
+            <!-- Step 3: Upload Dokumen (Berlangsung / Selesai) -->
             <a href="{{ route('pmb.akun.upload-dokumen') }}"
                class="bg-white rounded-2xl p-4 sm:p-5 border-l-4 {{ $isBerkasUploaded ? 'border-l-[#16a34a]' : 'border-l-[#0b3d82]' }} border-y border-r border-slate-200/90 shadow-2xs flex items-center justify-between gap-4 hover:bg-slate-50 transition cursor-pointer">
                 <div class="flex items-center gap-4">
                     <div class="w-10 h-10 rounded-full {{ $isBerkasUploaded ? 'bg-[#16a34a]' : 'bg-[#0b3d82]' }} text-white flex items-center justify-center shrink-0">
-                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
-                        </svg>
+                        @if($isBerkasUploaded)
+                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.8" d="M5 13l4 4L19 7"/>
+                            </svg>
+                        @else
+                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+                            </svg>
+                        @endif
                     </div>
                     <div>
                         <h4 class="text-sm font-bold text-slate-900 font-display">Upload Dokumen</h4>
                         <p class="text-xs text-slate-500 mt-0.5">
-                            Silakan upload dokumen pendukung yang diperlukan ({{ $uploadedDocsCount }}/7 diupload)
+                            {{ $isBerkasUploaded ? 'Seluruh dokumen persyaratan telah berhasil diunggah' : 'Silakan upload dokumen pendukung yang diperlukan (' . $uploadedDocsCount . '/' . $totalMandatoryDocs . ' diupload)' }}
                         </p>
                     </div>
                 </div>

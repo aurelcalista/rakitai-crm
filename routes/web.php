@@ -86,10 +86,12 @@ Route::prefix('pmb')->name('pmb.')->group(function () {
         Route::get('/bantuan',   [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'bantuan'])->name('bantuan');
 
         // Upload Dokumen Persyaratan CAMABA
-        Route::get('/upload-dokumen',      [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'uploadDokumen'])->name('upload-dokumen');
-        Route::post('/upload-dokumen',     [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'storeDokumen'])->name('upload-dokumen.store');
-        Route::get('/dokumen/{type}/view', [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'viewDokumen'])->name('dokumen.view');
-        Route::delete('/dokumen/{type}',   [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'deleteDokumen'])->name('dokumen.delete');
+        Route::get('/upload-dokumen',           [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'uploadDokumen'])->name('upload-dokumen');
+        Route::post('/upload-dokumen',          [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'storeDokumen'])->name('upload-dokumen.store');
+        Route::post('/upload-dokumen/batch',    [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'storeDokumenBatch'])->name('upload-dokumen.batch');
+        Route::get('/dokumen/template/{type?}', [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'downloadTemplateDokumen'])->name('dokumen.template');
+        Route::get('/dokumen/{type}/view',      [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'viewDokumen'])->name('dokumen.view');
+        Route::delete('/dokumen/{type}',        [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'deleteDokumen'])->name('dokumen.delete');
     });
 
     // Alias redirect for user/pembayaran and user/upload-dokumen

@@ -126,7 +126,7 @@
                     </div>
                     <div class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-50 border border-slate-200/70">
                         <span class="w-5 h-5 rounded-md bg-slate-300 text-slate-600 text-[10px] font-bold flex items-center justify-center shrink-0">3</span>
-                        <span class="text-[10px] font-bold text-slate-600 truncate">Ujian &amp; Berkas</span>
+                        <span class="text-[10px] font-bold text-slate-600 truncate">Upload Berkas</span>
                     </div>
                 </div>
             </div>
@@ -367,27 +367,6 @@
                             Pilih <strong>Program Studi Pilihan 1</strong> di samping untuk melihat estimasi komponen biaya kuliah Anda.
                         </div>
                     </template>
-
-                    <!-- Checkbox Minat Program Tambahan -->
-                    <div class="p-3 rounded-2xl bg-slate-50/80 border border-slate-200/80 space-y-1.5 text-[11px]">
-                        <label class="flex items-start gap-2.5 cursor-pointer text-slate-700 select-none">
-                            <input type="checkbox"
-                                   name="minat_kuliah"
-                                   value="ya"
-                                   {{ old('minat_kuliah', $prospek->minat_kuliah ?? 'ya') === 'ya' ? 'checked' : '' }}
-                                   class="w-3.5 h-3.5 mt-0.5 rounded border-slate-300 text-[#0b3d82] focus:ring-[#0b3d82]">
-                            <span><strong>Berminat melanjutkan Kuliah</strong> di UCIC Cirebon.</span>
-                        </label>
-
-                        <label class="flex items-start gap-2.5 cursor-pointer text-slate-700 select-none">
-                            <input type="checkbox"
-                                   name="minat_miniclass"
-                                   value="ya"
-                                   {{ old('minat_miniclass', $prospek->minat_miniclass ?? 'tidak') === 'ya' ? 'checked' : '' }}
-                                   class="w-3.5 h-3.5 mt-0.5 rounded border-slate-300 text-[#0b3d82] focus:ring-[#0b3d82]">
-                            <span><strong>Berminat mengikuti MiniClass AI &amp; Workshop</strong> (Gratis &amp; bersertifikat).</span>
-                        </label>
-                    </div>
                 </div>
             </div>
         </div>
@@ -431,7 +410,7 @@
                     <label for="nik" class="block text-[11px] font-bold text-slate-700 mb-1" title="Wajib 16 digit untuk verifikasi PDDikti Kemdikbud">
                         NIK (16 Digit KTP/KK) <span class="text-rose-500">*</span>
                     </label>
-                    <input type="text"
+                    <input type="number"
                            id="nik"
                            name="nik"
                            maxlength="16"
@@ -636,7 +615,7 @@
                             <label for="kode_pos" class="block text-[11px] font-bold text-slate-700 mb-1">
                                 Kode Pos
                             </label>
-                            <input type="text"
+                            <input type="number"
                                    id="kode_pos"
                                    name="kode_pos"
                                    value="{{ old('kode_pos', $formData['kode_pos'] ?? '') }}"
@@ -649,11 +628,11 @@
                             <label for="telp_rumah" class="block text-[11px] font-bold text-slate-700 mb-1">
                                 Telepon Rumah (Opsional)
                             </label>
-                            <input type="text"
+                            <input type="number"
                                    id="telp_rumah"
                                    name="telp_rumah"
                                    value="{{ old('telp_rumah', $formData['telp_rumah'] ?? '') }}"
-                                   placeholder="Contoh: (0231) 200418"
+                                   placeholder="Contoh: 0231200418"
                                    class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm text-slate-800 focus:border-[#0b3d82] focus:ring-2 focus:ring-blue-100 transition placeholder:text-slate-400 shadow-2xs">
                         </div>
                     </div>
@@ -747,7 +726,7 @@
                         <label for="nisn" class="block text-[11px] font-bold text-slate-700 mb-1">
                             NISN (Nomor Induk Siswa Nasional)
                         </label>
-                        <input type="text"
+                        <input type="number"
                                id="nisn"
                                name="nisn"
                                maxlength="20"
