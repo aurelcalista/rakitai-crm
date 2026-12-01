@@ -79,11 +79,11 @@
                 is_lunas: false,
                 status_keseluruhan: 'Belum Lunas',
                 rincian: {
-                    perlengkapan: { kewajiban: 600000, terbayar: 0, sisa: 600000, is_lunas: false, status: 'Belum Lunas' },
                     pendaftaran:  { kewajiban: 300000, terbayar: 0, sisa: 300000, is_lunas: false, status: 'Belum Lunas' },
+                    perlengkapan: { kewajiban: 600000, terbayar: 0, sisa: 600000, is_lunas: false, status: 'Belum Lunas' },
                     dpp:          { kewajiban: 500000, terbayar: 0, sisa: 500000, is_lunas: false, status: 'Belum Lunas' },
-                    dp:           { kewajiban: 500000, terbayar: 0, sisa: 500000, is_lunas: false, status: 'Belum Lunas' },
-                    pelunasan:    { kewajiban: 3100000, terbayar: 0, sisa: 3100000, is_lunas: false, status: 'Belum Lunas' }
+                    uang_gedung:  { kewajiban: 0, terbayar: 0, sisa: 0, is_lunas: true, status: 'Lunas' },
+                    ukt:          { nama: 'UKT', kewajiban: 0, terbayar: 0, sisa: 0, is_lunas: true, status: 'Lunas' }
                 }
             },
             transaksis: []
@@ -994,243 +994,83 @@
                                             </div>
                                         </div>
 
-                                        <!-- Grid Komponen Biaya (Perlengkapan, Pendaftaran, DPP, DP, Pelunasan, Uang Gedung) + Riwayat Pembayaran (Matching Image 4) -->
+                                        <!-- Grid Komponen Biaya Berurutan (Pendaftaran, Perlengkapan, DPP, Uang Gedung, UKT) + Riwayat Pembayaran -->
                                         <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-                                            
-                                            <!-- 1. Perlengkapan (Matching Image 4) -->
-                                            <div class="p-3 rounded-xl bg-slate-50/90 border border-slate-100 hover:border-slate-200 transition flex flex-col justify-between">
-                                                <div>
-                                                    <div class="flex items-center gap-1.5 text-slate-500 mb-1">
-                                                        <svg class="w-3.5 h-3.5 text-[#0b3d82]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
-                                                        </svg>
-                                                        <span class="text-[11px] font-bold text-slate-600 truncate">Perlengkapan</span>
-                                                    </div>
-                                                    <div class="flex items-baseline justify-between gap-1 mt-1">
-                                                        <span class="text-xs font-extrabold text-slate-900">
-                                                            Rp {{ number_format($r['rincian']['perlengkapan']['terbayar'] ?? 0, 0, ',', '.') }}
-                                                        </span>
-                                                        @if(!empty($r['rincian']['perlengkapan']['is_lunas']))
-                                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Lunas</span>
-                                                        @else
-                                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200">Belum</span>
-                                                        @endif
-                                                    </div>
-                                                </div>
-                                                <!-- Metode Pembayaran Kategori -->
-                                                <div class="mt-2.5 pt-2 border-t border-slate-200/70">
-                                                    <div class="text-[9.5px] font-medium text-slate-400 mb-0.5">Metode Bayar:</div>
-                                                    @if(!empty($r['rincian']['perlengkapan']['metode_badge']))
-                                                        @php $mb = $r['rincian']['perlengkapan']['metode_badge']; @endphp
-                                                        <span class="inline-flex items-center gap-1 font-bold {{ $mb['badge_class'] }} px-1.5 py-0.5 rounded text-[9.5px] shadow-2xs" title="{{ $r['rincian']['perlengkapan']['metode'] }}">
-                                                            @if($mb['icon'] === 'qris')
-                                                                <svg class="w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" /></svg>
-                                                            @elseif($mb['icon'] === 'va')
-                                                                <svg class="w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" /></svg>
-                                                            @elseif($mb['icon'] === 'ewallet')
-                                                                <svg class="w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
-                                                            @elseif($mb['icon'] === 'manual')
-                                                                <svg class="w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 14v3m4-3v3m4-3v3M3 21h18M3 10h18M3 7l9-4 9 4M4 10h16v11H4V10z" /></svg>
-                                                            @elseif($mb['icon'] === 'cash')
-                                                                <svg class="w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
-                                                            @endif
-                                                            <span class="truncate max-w-[75px]">{{ $mb['name'] }}</span>
-                                                        </span>
-                                                    @elseif(!empty($r['rincian']['perlengkapan']['is_lunas']) && ($r['rincian']['perlengkapan']['kewajiban'] == 0))
-                                                        <span class="text-[9.5px] font-semibold text-slate-400">Bebas Biaya</span>
-                                                    @else
-                                                        <span class="text-[9.5px] italic text-slate-400">Belum Ada</span>
-                                                    @endif
-                                                </div>
-                                            </div>
+                                            @php
+                                                $rekapCards = [
+                                                    ['key' => 'pendaftaran',  'label' => 'Pendaftaran'],
+                                                    ['key' => 'perlengkapan', 'label' => 'Perlengkapan'],
+                                                    ['key' => 'dpp',          'label' => 'DPP'],
+                                                    ['key' => 'uang_gedung',  'label' => 'Uang Gedung'],
+                                                    ['key' => 'ukt',          'label' => $r['rincian']['ukt']['nama'] ?? 'UKT'],
+                                                ];
+                                            @endphp
 
-                                            <!-- 2. Pendaftaran (Matching Image 4) -->
-                                            <div class="p-3 rounded-xl bg-slate-50/90 border border-slate-100 hover:border-slate-200 transition flex flex-col justify-between">
-                                                <div>
-                                                    <div class="flex items-center gap-1.5 text-slate-500 mb-1">
-                                                        <svg class="w-3.5 h-3.5 text-[#0b3d82]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                                                        </svg>
-                                                        <span class="text-[11px] font-bold text-slate-600 truncate">Pendaftaran</span>
+                                            @foreach($rekapCards as $rc)
+                                                @php
+                                                    $rk = $rc['key'];
+                                                    $rd = $r['rincian'][$rk] ?? [];
+                                                    $isFreeComp = (($rd['kewajiban'] ?? 0) == 0);
+                                                    $isLunasComp = !empty($rd['is_lunas']);
+                                                @endphp
+                                                <div class="p-3 rounded-xl bg-slate-50/90 border border-slate-100 hover:border-slate-200 transition flex flex-col justify-between">
+                                                    <div>
+                                                        <div class="flex items-center gap-1.5 text-slate-500 mb-1">
+                                                            @if($rk === 'pendaftaran')
+                                                                <svg class="w-3.5 h-3.5 text-[#0b3d82] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
+                                                            @elseif($rk === 'perlengkapan')
+                                                                <svg class="w-3.5 h-3.5 text-[#0b3d82] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" /></svg>
+                                                            @elseif($rk === 'dpp')
+                                                                <svg class="w-3.5 h-3.5 text-[#0b3d82] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 14l9-5-9-5-9 5 9 5zm0 0l6.16-3.422a12.083 12.083 0 01.665 6.479A11.952 11.952 0 0012 20.055a11.952 11.952 0 00-6.824-2.998 12.078 12.078 0 01.665-6.479L12 14z" /></svg>
+                                                            @elseif($rk === 'uang_gedung')
+                                                                <svg class="w-3.5 h-3.5 text-[#0b3d82] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" /></svg>
+                                                            @else
+                                                                <svg class="w-3.5 h-3.5 text-[#0b3d82] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                                                            @endif
+                                                            <span class="text-[11px] font-bold text-slate-600 truncate" title="{{ $rc['label'] }}">{{ $rc['label'] }}</span>
+                                                        </div>
+                                                        <div class="flex items-baseline justify-between gap-1 mt-1">
+                                                            <span class="text-xs font-extrabold text-slate-900">
+                                                                @if($isFreeComp && ($rd['terbayar'] ?? 0) == 0)
+                                                                    Gratis (Rp 0)
+                                                                @else
+                                                                    Rp {{ number_format($rd['terbayar'] ?? 0, 0, ',', '.') }}
+                                                                @endif
+                                                            </span>
+                                                            @if($isLunasComp)
+                                                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Lunas</span>
+                                                            @else
+                                                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200">Belum</span>
+                                                            @endif
+                                                        </div>
                                                     </div>
-                                                    <div class="flex items-baseline justify-between gap-1 mt-1">
-                                                        <span class="text-xs font-extrabold text-slate-900">
-                                                            Rp {{ number_format($r['rincian']['pendaftaran']['terbayar'] ?? 0, 0, ',', '.') }}
-                                                        </span>
-                                                        @if(!empty($r['rincian']['pendaftaran']['is_lunas']))
-                                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Lunas</span>
+                                                    <!-- Metode Pembayaran Kategori -->
+                                                    <div class="mt-2.5 pt-2 border-t border-slate-200/70">
+                                                        <div class="text-[9.5px] font-medium text-slate-400 mb-0.5">Metode Bayar:</div>
+                                                        @if(!empty($rd['metode_badge']))
+                                                            @php $mb = $rd['metode_badge']; @endphp
+                                                            <span class="inline-flex items-center gap-1 font-bold {{ $mb['badge_class'] }} px-1.5 py-0.5 rounded text-[9.5px] shadow-2xs" title="{{ $rd['metode'] ?? '' }}">
+                                                                @if($mb['icon'] === 'qris')
+                                                                    <svg class="w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" /></svg>
+                                                                @elseif($mb['icon'] === 'va')
+                                                                    <svg class="w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" /></svg>
+                                                                @elseif($mb['icon'] === 'ewallet')
+                                                                    <svg class="w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
+                                                                @elseif($mb['icon'] === 'manual')
+                                                                    <svg class="w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 14v3m4-3v3m4-3v3M3 21h18M3 10h18M3 7l9-4 9 4M4 10h16v11H4V10z" /></svg>
+                                                                @elseif($mb['icon'] === 'cash')
+                                                                    <svg class="w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
+                                                                @endif
+                                                                <span class="truncate max-w-[75px]">{{ $mb['name'] }}</span>
+                                                            </span>
+                                                        @elseif($isLunasComp && $isFreeComp)
+                                                            <span class="text-[9.5px] font-semibold text-emerald-600">Bebas Biaya (Gratis)</span>
                                                         @else
-                                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200">Belum</span>
+                                                            <span class="text-[9.5px] italic text-slate-400">Belum Ada</span>
                                                         @endif
                                                     </div>
                                                 </div>
-                                                <!-- Metode Pembayaran Kategori -->
-                                                <div class="mt-2.5 pt-2 border-t border-slate-200/70">
-                                                    <div class="text-[9.5px] font-medium text-slate-400 mb-0.5">Metode Bayar:</div>
-                                                    @if(!empty($r['rincian']['pendaftaran']['metode_badge']))
-                                                        @php $mb = $r['rincian']['pendaftaran']['metode_badge']; @endphp
-                                                        <span class="inline-flex items-center gap-1 font-bold {{ $mb['badge_class'] }} px-1.5 py-0.5 rounded text-[9.5px] shadow-2xs" title="{{ $r['rincian']['pendaftaran']['metode'] }}">
-                                                            @if($mb['icon'] === 'qris')
-                                                                <svg class="w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" /></svg>
-                                                            @elseif($mb['icon'] === 'va')
-                                                                <svg class="w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" /></svg>
-                                                            @elseif($mb['icon'] === 'ewallet')
-                                                                <svg class="w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
-                                                            @elseif($mb['icon'] === 'manual')
-                                                                <svg class="w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 14v3m4-3v3m4-3v3M3 21h18M3 10h18M3 7l9-4 9 4M4 10h16v11H4V10z" /></svg>
-                                                            @elseif($mb['icon'] === 'cash')
-                                                                <svg class="w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
-                                                            @endif
-                                                            <span class="truncate max-w-[75px]">{{ $mb['name'] }}</span>
-                                                        </span>
-                                                    @elseif(!empty($r['rincian']['pendaftaran']['is_lunas']) && ($r['rincian']['pendaftaran']['kewajiban'] == 0))
-                                                        <span class="text-[9.5px] font-semibold text-slate-400">Bebas Biaya</span>
-                                                    @else
-                                                        <span class="text-[9.5px] italic text-slate-400">Belum Ada</span>
-                                                    @endif
-                                                </div>
-                                            </div>
-
-                                            <!-- 3. DPP (Matching Image 4) -->
-                                            <div class="p-3 rounded-xl bg-slate-50/90 border border-slate-100 hover:border-slate-200 transition flex flex-col justify-between">
-                                                <div>
-                                                    <div class="flex items-center gap-1.5 text-slate-500 mb-1">
-                                                        <svg class="w-3.5 h-3.5 text-[#0b3d82]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 14l9-5-9-5-9 5 9 5zm0 0l6.16-3.422a12.083 12.083 0 01.665 6.479A11.952 11.952 0 0012 20.055a11.952 11.952 0 00-6.824-2.998 12.078 12.078 0 01.665-6.479L12 14z" />
-                                                        </svg>
-                                                        <span class="text-[11px] font-bold text-slate-600 truncate">DPP</span>
-                                                    </div>
-                                                    <div class="flex items-baseline justify-between gap-1 mt-1">
-                                                        <span class="text-xs font-extrabold text-slate-900">
-                                                            Rp {{ number_format($r['rincian']['dpp']['terbayar'] ?? 0, 0, ',', '.') }}
-                                                        </span>
-                                                        @if(!empty($r['rincian']['dpp']['is_lunas']))
-                                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Lunas</span>
-                                                        @else
-                                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200">Belum</span>
-                                                        @endif
-                                                    </div>
-                                                </div>
-                                                <!-- Metode Pembayaran Kategori -->
-                                                <div class="mt-2.5 pt-2 border-t border-slate-200/70">
-                                                    <div class="text-[9.5px] font-medium text-slate-400 mb-0.5">Metode Bayar:</div>
-                                                    @if(!empty($r['rincian']['dpp']['metode_badge']))
-                                                        @php $mb = $r['rincian']['dpp']['metode_badge']; @endphp
-                                                        <span class="inline-flex items-center gap-1 font-bold {{ $mb['badge_class'] }} px-1.5 py-0.5 rounded text-[9.5px] shadow-2xs" title="{{ $r['rincian']['dpp']['metode'] }}">
-                                                            @if($mb['icon'] === 'qris')
-                                                                <svg class="w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" /></svg>
-                                                            @elseif($mb['icon'] === 'va')
-                                                                <svg class="w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" /></svg>
-                                                            @elseif($mb['icon'] === 'ewallet')
-                                                                <svg class="w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
-                                                            @elseif($mb['icon'] === 'manual')
-                                                                <svg class="w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 14v3m4-3v3m4-3v3M3 21h18M3 10h18M3 7l9-4 9 4M4 10h16v11H4V10z" /></svg>
-                                                            @elseif($mb['icon'] === 'cash')
-                                                                <svg class="w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
-                                                            @endif
-                                                            <span class="truncate max-w-[75px]">{{ $mb['name'] }}</span>
-                                                        </span>
-                                                    @elseif(!empty($r['rincian']['dpp']['is_lunas']) && ($r['rincian']['dpp']['kewajiban'] == 0))
-                                                        <span class="text-[9.5px] font-semibold text-slate-400">Bebas Biaya</span>
-                                                    @else
-                                                        <span class="text-[9.5px] italic text-slate-400">Belum Ada</span>
-                                                    @endif
-                                                </div>
-                                            </div>
-
-                                            <!-- 4. Down Payment (Matching Image 4) -->
-                                            <div class="p-3 rounded-xl bg-slate-50/90 border border-slate-100 hover:border-slate-200 transition flex flex-col justify-between">
-                                                <div>
-                                                    <div class="flex items-center gap-1.5 text-slate-500 mb-1">
-                                                        <svg class="w-3.5 h-3.5 text-[#0b3d82]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
-                                                        </svg>
-                                                        <span class="text-[11px] font-bold text-slate-600 truncate">Down Payment</span>
-                                                    </div>
-                                                    <div class="flex items-baseline justify-between gap-1 mt-1">
-                                                        <span class="text-xs font-extrabold text-slate-900">
-                                                            Rp {{ number_format($r['rincian']['dp']['terbayar'] ?? 0, 0, ',', '.') }}
-                                                        </span>
-                                                        @if(!empty($r['rincian']['dp']['is_lunas']))
-                                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Lunas</span>
-                                                        @else
-                                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200">Belum</span>
-                                                        @endif
-                                                    </div>
-                                                </div>
-                                                <!-- Metode Pembayaran Kategori -->
-                                                <div class="mt-2.5 pt-2 border-t border-slate-200/70">
-                                                    <div class="text-[9.5px] font-medium text-slate-400 mb-0.5">Metode Bayar:</div>
-                                                    @if(!empty($r['rincian']['dp']['metode_badge']))
-                                                        @php $mb = $r['rincian']['dp']['metode_badge']; @endphp
-                                                        <span class="inline-flex items-center gap-1 font-bold {{ $mb['badge_class'] }} px-1.5 py-0.5 rounded text-[9.5px] shadow-2xs" title="{{ $r['rincian']['dp']['metode'] }}">
-                                                            @if($mb['icon'] === 'qris')
-                                                                <svg class="w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" /></svg>
-                                                            @elseif($mb['icon'] === 'va')
-                                                                <svg class="w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" /></svg>
-                                                            @elseif($mb['icon'] === 'ewallet')
-                                                                <svg class="w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
-                                                            @elseif($mb['icon'] === 'manual')
-                                                                <svg class="w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 14v3m4-3v3m4-3v3M3 21h18M3 10h18M3 7l9-4 9 4M4 10h16v11H4V10z" /></svg>
-                                                            @elseif($mb['icon'] === 'cash')
-                                                                <svg class="w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
-                                                            @endif
-                                                            <span class="truncate max-w-[75px]">{{ $mb['name'] }}</span>
-                                                        </span>
-                                                    @elseif(!empty($r['rincian']['dp']['is_lunas']) && ($r['rincian']['dp']['kewajiban'] == 0))
-                                                        <span class="text-[9.5px] font-semibold text-slate-400">Bebas Biaya</span>
-                                                    @else
-                                                        <span class="text-[9.5px] italic text-slate-400">Belum Ada</span>
-                                                    @endif
-                                                </div>
-                                            </div>
-
-                                            <!-- 5. Pelunasan (Matching Image 4) -->
-                                            <div class="p-3 rounded-xl bg-slate-50/90 border border-slate-100 hover:border-slate-200 transition flex flex-col justify-between">
-                                                <div>
-                                                    <div class="flex items-center gap-1.5 text-slate-500 mb-1">
-                                                        <svg class="w-3.5 h-3.5 text-[#0b3d82]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                                        </svg>
-                                                        <span class="text-[11px] font-bold text-slate-600 truncate">Pelunasan</span>
-                                                    </div>
-                                                    <div class="flex items-baseline justify-between gap-1 mt-1">
-                                                        <span class="text-xs font-extrabold text-slate-900">
-                                                            Rp {{ number_format($r['rincian']['pelunasan']['terbayar'] ?? 0, 0, ',', '.') }}
-                                                        </span>
-                                                        @if(!empty($r['rincian']['pelunasan']['is_lunas']))
-                                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Lunas</span>
-                                                        @else
-                                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200">Belum</span>
-                                                        @endif
-                                                    </div>
-                                                </div>
-                                                <!-- Metode Pembayaran Kategori -->
-                                                <div class="mt-2.5 pt-2 border-t border-slate-200/70">
-                                                    <div class="text-[9.5px] font-medium text-slate-400 mb-0.5">Metode Bayar:</div>
-                                                    @if(!empty($r['rincian']['pelunasan']['metode_badge']))
-                                                        @php $mb = $r['rincian']['pelunasan']['metode_badge']; @endphp
-                                                        <span class="inline-flex items-center gap-1 font-bold {{ $mb['badge_class'] }} px-1.5 py-0.5 rounded text-[9.5px] shadow-2xs" title="{{ $r['rincian']['pelunasan']['metode'] }}">
-                                                            @if($mb['icon'] === 'qris')
-                                                                <svg class="w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" /></svg>
-                                                            @elseif($mb['icon'] === 'va')
-                                                                <svg class="w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" /></svg>
-                                                            @elseif($mb['icon'] === 'ewallet')
-                                                                <svg class="w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
-                                                            @elseif($mb['icon'] === 'manual')
-                                                                <svg class="w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 14v3m4-3v3m4-3v3M3 21h18M3 10h18M3 7l9-4 9 4M4 10h16v11H4V10z" /></svg>
-                                                            @elseif($mb['icon'] === 'cash')
-                                                                <svg class="w-2.5 h-2.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
-                                                            @endif
-                                                            <span class="truncate max-w-[75px]">{{ $mb['name'] }}</span>
-                                                        </span>
-                                                    @elseif(!empty($r['rincian']['pelunasan']['is_lunas']) && ($r['rincian']['pelunasan']['kewajiban'] == 0))
-                                                        <span class="text-[9.5px] font-semibold text-slate-400">Bebas Biaya</span>
-                                                    @else
-                                                        <span class="text-[9.5px] italic text-slate-400">Belum Ada</span>
-                                                    @endif
-                                                </div>
-                                            </div>
+                                            @endforeach
 
                                             <!-- 6. Riwayat Pembayaran Card (Matching Image 4) -->
                                             <div class="p-3 rounded-xl bg-blue-50/50 border border-blue-100 flex flex-col justify-between">
@@ -1619,68 +1459,33 @@
                                                 </td>
                                             </tr>
 
-                                            <!-- 5. Down Payment (DP Konfirmasi) -->
+                                            <!-- 5. UKT (Sesuai pilihan periode pada form Pembayaran Pendaftaran PMB UCIC) -->
                                             <tr class="hover:bg-slate-50/60 transition-colors">
                                                 <td class="py-3.5 px-4">
                                                     <div class="flex items-center gap-3">
-                                                        <div class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" :class="selectedCamaba.rekap?.rincian?.dp?.is_lunas ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-100 text-[#0b3d82]'">
-                                                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
-                                                        </div>
-                                                        <div>
-                                                            <span class="font-bold text-slate-900 block">Down Payment (DP Konfirmasi)</span>
-                                                            <span class="text-[11px] text-slate-400 block">Uang muka konfirmasi registrasi ulang PMB</span>
-                                                        </div>
-                                                    </div>
-                                                </td>
-                                                <td class="py-3.5 px-4 text-right font-medium text-slate-700" x-text="'Rp ' + (selectedCamaba.rekap?.rincian?.dp?.kewajiban || 0).toLocaleString('id-ID')"></td>
-                                                <td class="py-3.5 px-4 text-right font-bold" :class="selectedCamaba.rekap?.rincian?.dp?.terbayar > 0 ? 'text-emerald-700' : 'text-slate-600'" x-text="'Rp ' + (selectedCamaba.rekap?.rincian?.dp?.terbayar || 0).toLocaleString('id-ID')"></td>
-                                                <td class="py-3.5 px-4 text-right font-bold" :class="selectedCamaba.rekap?.rincian?.dp?.sisa > 0 ? 'text-rose-600' : 'text-slate-500'" x-text="'Rp ' + (selectedCamaba.rekap?.rincian?.dp?.sisa || 0).toLocaleString('id-ID')"></td>
-                                                <td class="py-3.5 px-4">
-                                                    <span class="font-medium text-slate-700" x-text="selectedCamaba.rekap?.rincian?.dp?.metode || (selectedCamaba.rekap?.rincian?.dp?.is_lunas && selectedCamaba.rekap?.rincian?.dp?.kewajiban == 0 ? 'Bebas Biaya' : '-')"></span>
-                                                </td>
-                                                <td class="py-3.5 px-4 text-center">
-                                                    <template x-if="selectedCamaba.rekap?.rincian?.dp?.is_lunas">
-                                                        <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                                                            Lunas
-                                                        </span>
-                                                    </template>
-                                                    <template x-if="!selectedCamaba.rekap?.rincian?.dp?.is_lunas">
-                                                        <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-                                                            <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
-                                                            Belum Lunas
-                                                        </span>
-                                                    </template>
-                                                </td>
-                                            </tr>
-
-                                            <!-- 6. Pelunasan Biaya Kuliah (Semester 1) -->
-                                            <tr class="hover:bg-slate-50/60 transition-colors">
-                                                <td class="py-3.5 px-4">
-                                                    <div class="flex items-center gap-3">
-                                                        <div class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" :class="selectedCamaba.rekap?.rincian?.pelunasan?.is_lunas ? 'bg-emerald-100 text-emerald-700' : 'bg-indigo-100 text-indigo-700'">
+                                                        <div class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" :class="selectedCamaba.rekap?.rincian?.ukt?.is_lunas ? 'bg-emerald-100 text-emerald-700' : 'bg-indigo-100 text-indigo-700'">
                                                             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 14l9-5-9-5-9 5 9 5zm0 0l6.16-3.422a12.083 12.083 0 01.665 6.479A11.952 11.952 0 0012 20.055a11.952 11.952 0 00-6.824-2.998 12.078 12.078 0 01.665-6.479L12 14zm-4 6v-7.5l4-2.222"/></svg>
                                                         </div>
                                                         <div>
-                                                            <span class="font-bold text-slate-900 block">Pelunasan Biaya Kuliah (Semester 1)</span>
-                                                            <span class="text-[11px] text-slate-400 block">Biaya operasional kuliah & SPP semester pertama</span>
+                                                            <span class="font-bold text-slate-900 block" x-text="selectedCamaba.rekap?.rincian?.ukt?.nama || 'UKT'"></span>
+                                                            <span class="text-[11px] text-slate-400 block">Uang Kuliah Tunggal sesuai periode yang dipilih</span>
                                                         </div>
                                                     </div>
                                                 </td>
-                                                <td class="py-3.5 px-4 text-right font-medium text-slate-700" x-text="'Rp ' + (selectedCamaba.rekap?.rincian?.pelunasan?.kewajiban || 0).toLocaleString('id-ID')"></td>
-                                                <td class="py-3.5 px-4 text-right font-bold" :class="selectedCamaba.rekap?.rincian?.pelunasan?.terbayar > 0 ? 'text-emerald-700' : 'text-slate-600'" x-text="'Rp ' + (selectedCamaba.rekap?.rincian?.pelunasan?.terbayar || 0).toLocaleString('id-ID')"></td>
-                                                <td class="py-3.5 px-4 text-right font-bold" :class="selectedCamaba.rekap?.rincian?.pelunasan?.sisa > 0 ? 'text-rose-600' : 'text-slate-500'" x-text="'Rp ' + (selectedCamaba.rekap?.rincian?.pelunasan?.sisa || 0).toLocaleString('id-ID')"></td>
+                                                <td class="py-3.5 px-4 text-right font-medium text-slate-700" x-text="'Rp ' + (selectedCamaba.rekap?.rincian?.ukt?.kewajiban || 0).toLocaleString('id-ID')"></td>
+                                                <td class="py-3.5 px-4 text-right font-bold" :class="selectedCamaba.rekap?.rincian?.ukt?.terbayar > 0 ? 'text-emerald-700' : 'text-slate-600'" x-text="'Rp ' + (selectedCamaba.rekap?.rincian?.ukt?.terbayar || 0).toLocaleString('id-ID')"></td>
+                                                <td class="py-3.5 px-4 text-right font-bold" :class="selectedCamaba.rekap?.rincian?.ukt?.sisa > 0 ? 'text-rose-600' : 'text-slate-500'" x-text="'Rp ' + (selectedCamaba.rekap?.rincian?.ukt?.sisa || 0).toLocaleString('id-ID')"></td>
                                                 <td class="py-3.5 px-4">
-                                                    <span class="font-medium text-slate-700" x-text="selectedCamaba.rekap?.rincian?.pelunasan?.metode || (selectedCamaba.rekap?.rincian?.pelunasan?.is_lunas && selectedCamaba.rekap?.rincian?.pelunasan?.kewajiban == 0 ? 'Bebas Biaya' : '-')"></span>
+                                                    <span class="font-medium text-slate-700" x-text="selectedCamaba.rekap?.rincian?.ukt?.metode || (selectedCamaba.rekap?.rincian?.ukt?.is_lunas && selectedCamaba.rekap?.rincian?.ukt?.kewajiban == 0 ? 'Bebas Biaya (Gratis)' : '-')"></span>
                                                 </td>
                                                 <td class="py-3.5 px-4 text-center">
-                                                    <template x-if="selectedCamaba.rekap?.rincian?.pelunasan?.is_lunas">
+                                                    <template x-if="selectedCamaba.rekap?.rincian?.ukt?.is_lunas">
                                                         <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                                                             <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
                                                             Lunas
                                                         </span>
                                                     </template>
-                                                    <template x-if="!selectedCamaba.rekap?.rincian?.pelunasan?.is_lunas">
+                                                    <template x-if="!selectedCamaba.rekap?.rincian?.ukt?.is_lunas">
                                                         <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
                                                             <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
                                                             Belum Lunas

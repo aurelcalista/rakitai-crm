@@ -133,11 +133,11 @@
              ukt: {{ !empty($unlocked['ukt']) ? 'true' : 'false' }}
          },
                    items: {
-              pendaftaran: {{ (!empty($paidItems['pendaftaran'])) ? 'false' : ((!empty($initialItems['pendaftaran']) && !empty($unlocked['pendaftaran'])) ? 'true' : 'false') }},
-              perlengkapan: {{ (!empty($paidItems['perlengkapan'])) ? 'false' : ((!empty($initialItems['perlengkapan']) && !empty($unlocked['perlengkapan']) && $pendaftaranSatisfied) ? 'true' : 'false') }},
-              dpp: {{ (!empty($paidItems['dpp'])) ? 'false' : ((!empty($initialItems['dpp']) && !empty($unlocked['dpp']) && $perlengkapanSatisfied) ? 'true' : 'false') }},
-              uang_gedung: {{ (!empty($paidItems['uang_gedung'])) ? 'false' : ((!empty($initialItems['uang_gedung']) && !empty($unlocked['uang_gedung']) && $dppSatisfied) ? 'true' : 'false') }},
-              ukt: {{ (!empty($paidItems['ukt'])) ? 'false' : ((!empty($initialItems['ukt']) && !empty($unlocked['ukt']) && $uangGedungSatisfied) ? 'true' : 'false') }}
+              pendaftaran: {{ (!empty($paidItems['pendaftaran'])) ? 'false' : (!empty($initialItems['pendaftaran']) ? 'true' : 'false') }},
+              perlengkapan: {{ (!empty($paidItems['perlengkapan'])) ? 'false' : ((!empty($initialItems['perlengkapan']) && $pendaftaranSatisfied) ? 'true' : 'false') }},
+              dpp: {{ (!empty($paidItems['dpp'])) ? 'false' : ((!empty($initialItems['dpp']) && $perlengkapanSatisfied) ? 'true' : 'false') }},
+              uang_gedung: {{ (!empty($paidItems['uang_gedung'])) ? 'false' : ((!empty($initialItems['uang_gedung']) && $dppSatisfied) ? 'true' : 'false') }},
+              ukt: {{ (!empty($paidItems['ukt'])) ? 'false' : ((!empty($initialItems['ukt']) && $uangGedungSatisfied) ? 'true' : 'false') }}
           },
           get isPendaftaranSatisfied() {
               return Boolean(this.paidItems.pendaftaran || this.prices.pendaftaran <= 0 || this.items.pendaftaran);
@@ -264,34 +264,34 @@
          onUktPeriodChange() {
              const opt = this.uktOptions[this.selectedUktPeriod];
              this.prices.ukt = opt ? Number(opt.nominal || 0) : 0;
-             if (this.paidItems.ukt || !this.unlocked.ukt || this.isUktDisabled()) {
+             if (this.paidItems.ukt || this.isUktDisabled()) {
                  this.items.ukt = false;
              }
              this.snapToken = null;
          },
          onItemChange() {
              // 1. Biaya Pendaftaran
-             if (this.paidItems.pendaftaran || !this.unlocked.pendaftaran) {
+             if (this.paidItems.pendaftaran) {
                  this.items.pendaftaran = false;
              }
 
              // 2. Biaya Perlengkapan (berurutan setelah Pendaftaran)
-             if (this.paidItems.perlengkapan || !this.unlocked.perlengkapan || !this.isPendaftaranSatisfied) {
+             if (this.paidItems.perlengkapan || !this.isPendaftaranSatisfied) {
                  this.items.perlengkapan = false;
              }
 
              // 3. DPP (berurutan setelah Perlengkapan)
-             if (this.paidItems.dpp || !this.unlocked.dpp || !this.isPerlengkapanSatisfied) {
+             if (this.paidItems.dpp || !this.isPerlengkapanSatisfied) {
                  this.items.dpp = false;
              }
 
              // 4. Uang Gedung (berurutan setelah DPP)
-             if (this.paidItems.uang_gedung || !this.unlocked.uang_gedung || !this.isDppSatisfied) {
+             if (this.paidItems.uang_gedung || !this.isDppSatisfied) {
                  this.items.uang_gedung = false;
              }
 
              // 5. UKT (berurutan setelah Uang Gedung)
-             if (this.paidItems.ukt || !this.unlocked.ukt || !this.isUangGedungSatisfied) {
+             if (this.paidItems.ukt || !this.isUangGedungSatisfied) {
                  this.items.ukt = false;
              }
 
@@ -517,7 +517,7 @@
              if (targetCat === '{{ \App\Models\Transaksi::KATEGORI_PENDAFTARAN }}') {
                  const orderedKeys = ['pendaftaran', 'perlengkapan', 'dpp', 'uang_gedung', 'ukt'];
                  const selectedKeys = orderedKeys.filter(k => {
-                     if (!this.items[k] || this.paidItems[k] || !this.unlocked[k]) return false;
+                     if (!this.items[k] || this.paidItems[k]) return false;
                      return true;
                  });
                  if (selectedKeys.length > 0) {

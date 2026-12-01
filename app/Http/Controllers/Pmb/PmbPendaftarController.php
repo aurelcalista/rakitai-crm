@@ -20,8 +20,7 @@ class PmbPendaftarController extends Controller
         $query = Prospek::with(['prodi', 'prodiPilihan2', 'sekolah', 'cs', 'academicYear']);
 
         $tahunAkademiks = \App\Models\TahunAkademik::orderBy('nama', 'desc')->get();
-        $defaultTa = \App\Services\AkademikService::getAktifNama();
-        $selectedTa = $request->input('tahun_akademik', $defaultTa ?? 'all');
+        $selectedTa = $request->input('tahun_akademik', 'all') ?: 'all';
 
         // Filter: Tahun Akademik (Default ke TA aktif terbaru jika tidak dispesifikasikan)
         if ($selectedTa && $selectedTa !== 'all') {

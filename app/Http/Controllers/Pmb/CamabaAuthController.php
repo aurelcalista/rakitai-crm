@@ -244,8 +244,8 @@ class CamabaAuthController extends Controller
         $agent = $agent ?: $request->query('agent');
         $agent = is_string($agent) ? strip_tags(trim($agent)) : null;
 
-        $tahunAkademiks = AkademikService::getAktifList();
-        $defaultTahunAkademik = AkademikService::getAktif();
+        $tahunAkademiks = AkademikService::getAktifList()->sortBy('nama')->values();
+        $defaultTahunAkademik = $tahunAkademiks->first() ?? AkademikService::getAktif();
 
         return view('pmb.auth.register', compact('agent', 'tahunAkademiks', 'defaultTahunAkademik'));
     }

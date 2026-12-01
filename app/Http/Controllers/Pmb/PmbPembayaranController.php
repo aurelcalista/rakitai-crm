@@ -65,27 +65,37 @@ class PmbPembayaranController extends Controller
     public static function calculateRekap(Prospek $prospek): array
     {
         $prodi = $prospek->prodi ?: ($prospek->prodi_id ? \App\Models\Prodi::find($prospek->prodi_id) : null);
-        $totalTagihan = MidtransService::getTotalTagihan($prospek);
+        if ($prodi && !$prospek->relationLoaded('prodi')) {
+            $prospek->setRelation('prodi', $prodi);
+        }
 
-        $kewajibanPendaftaran  = ($prodi && array_key_exists('biaya_pendaftaran', $prodi->getAttributes()) && $prodi->biaya_pendaftaran !== null)  ? (int) $prodi->biaya_pendaftaran  : 300000;
-        $kewajibanPerlengkapan = ($prodi && array_key_exists('biaya_perlengkapan', $prodi->getAttributes()) && $prodi->biaya_perlengkapan !== null) ? (int) $prodi->biaya_perlengkapan : 600000;
-        $kewajibanDpp          = ($prodi && array_key_exists('biaya_dpp', $prodi->getAttributes()) && $prodi->biaya_dpp !== null)          ? (int) $prodi->biaya_dpp          : 500000;
-        $kewajibanGedung       = ($prodi && array_key_exists('biaya_uang_gedung', $prodi->getAttributes()) && $prodi->biaya_uang_gedung !== null)  ? (int) $prodi->biaya_uang_gedung  : 0;
+        // Gunakan katalog dinamis yang sama persis dengan form Pembayaran Pendaftaran PMB UCIC
+        $uktPeriod = is_array($prospek->form_data ?? null) ? ($prospek->form_data['ukt_period'] ?? null) : null;
+        $catalog = MidtransService::getBiayaCatalog($prospek, is_string($uktPeriod) ? $uktPeriod : null);
+
+        $kewajibanPendaftaran  = (int) ($catalog['pendaftaran']['price'] ?? 300000);
+        $kewajibanPerlengkapan = (int) ($catalog['perlengkapan']['price'] ?? 600000);
+        $kewajibanDppAwal      = (int) ($catalog['dpp']['base_price'] ?? $catalog['dpp']['price'] ?? 500000);
+        $kewajibanGedung       = (int) ($catalog['uang_gedung']['price'] ?? 0);
+        $kewajibanUkt          = (int) ($catalog['ukt']['price'] ?? 0);
+        $uktLabel              = (string) ($catalog['ukt']['name'] ?? 'UKT');
 
         $kewajiban = [
-            'perlengkapan' => $kewajibanPerlengkapan,
             'pendaftaran'  => $kewajibanPendaftaran,
-            'dpp'          => $kewajibanDpp,
+            'perlengkapan' => $kewajibanPerlengkapan,
+            'dpp'          => $kewajibanDppAwal,
             'uang_gedung'  => $kewajibanGedung,
-            'dp'           => MidtransService::getBiayaDP(), // Rp 500.000
-            'pelunasan'    => 0, // dihitung dinamis di bawah
+            'ukt'          => $kewajibanUkt,
+            'dp'           => 0,
+            'pelunasan'    => $kewajibanUkt,
         ];
 
         $terbayar = [
-            'perlengkapan' => 0,
             'pendaftaran'  => 0,
+            'perlengkapan' => 0,
             'dpp'          => 0,
             'uang_gedung'  => 0,
+            'ukt'          => 0,
             'dp'           => 0,
             'pelunasan'    => 0,
         ];
@@ -99,10 +109,11 @@ class PmbPembayaranController extends Controller
         });
 
         $terbayarTrx = [
-            'perlengkapan' => null,
             'pendaftaran'  => null,
+            'perlengkapan' => null,
             'dpp'          => null,
             'uang_gedung'  => null,
+            'ukt'          => null,
             'dp'           => null,
             'pelunasan'    => null,
         ];
@@ -113,7 +124,54 @@ class PmbPembayaranController extends Controller
             $cat    = (string) $t->kategori;
             $nom    = (float) $t->nominal;
 
-            // Identifikasi komponen 1x bayar & UKT terlebih dahulu agar kategori 'Lunas' dari input manual CRM tidak menelan komponen 1x bayar
+            // Prioritas 1: Gunakan selected_items JSON jika tersedia (akurat & tidak bergantung string)
+            $selectedItems = is_array($t->selected_items) ? array_values(array_filter($t->selected_items, fn($k) => is_string($k) && $k !== '')) : [];
+
+            if (!empty($selectedItems)) {
+                if (count($selectedItems) === 1) {
+                    $comp = $selectedItems[0];
+                    if (array_key_exists($comp, $terbayar)) {
+                        $terbayar[$comp] += $nom;
+                        $terbayarTrx[$comp] = $t;
+                        if ($comp === 'ukt') {
+                            $terbayar['pelunasan'] += $nom;
+                            $terbayarTrx['pelunasan'] = $t;
+                        }
+                    }
+                } else {
+                    $keywords = [
+                        'pendaftaran'  => 'Pendaftaran|Formulir',
+                        'perlengkapan' => 'Perlengkapan',
+                        'dpp'          => 'DPP|Pengembangan Pendidikan',
+                        'uang_gedung'  => 'Gedung',
+                        'ukt'          => 'UKT|Kuliah Tunggal',
+                    ];
+                    foreach ($selectedItems as $comp) {
+                        if (!array_key_exists($comp, $terbayar)) {
+                            continue;
+                        }
+                        $compNom = 0.0;
+                        if (isset($keywords[$comp]) && preg_match('/(?:' . $keywords[$comp] . ')[^\n•]*?\(Rp\s*([\d\.]+)\)/i', $detail, $m)) {
+                            $compNom = (float) str_replace('.', '', $m[1]);
+                        } elseif (isset($keywords[$comp]) && preg_match('/(?:' . $keywords[$comp] . ')[^\n]*?Rp\s*([\d\.]+)/i', $detail, $m)) {
+                            $compNom = (float) str_replace('.', '', $m[1]);
+                        } elseif ($comp === 'dpp') {
+                            $compNom = (float) ($catalog['dpp']['price'] ?? $kewajiban['dpp']);
+                        } else {
+                            $compNom = (float) ($kewajiban[$comp] ?? 0);
+                        }
+                        $terbayar[$comp] += $compNom;
+                        $terbayarTrx[$comp] = $t;
+                        if ($comp === 'ukt') {
+                            $terbayar['pelunasan'] += $compNom;
+                            $terbayarTrx['pelunasan'] = $t;
+                        }
+                    }
+                }
+                continue;
+            }
+
+            // Fallback kompatibilitas transaksi lama (tanpa selected_items)
             $hasPerlengkapan = str_contains($detail, 'Perlengkapan') || $jenis === 'Perlengkapan';
             $hasPendaftaran  = str_contains($detail, 'Pendaftaran') || str_contains($detail, 'Formulir')
                 || (empty($detail) && in_array($jenis, ['Beli Formulir', 'Pendaftaran', 'Biaya Pendaftaran']));
@@ -144,36 +202,47 @@ class PmbPembayaranController extends Controller
             }
 
             if ($isPelunasan) {
+                $terbayar['ukt'] += $nom;
+                $terbayarTrx['ukt'] = $t;
                 $terbayar['pelunasan'] += $nom;
                 $terbayarTrx['pelunasan'] = $t;
                 continue;
             }
 
             $activeComponents = [];
-            if ($hasPerlengkapan) $activeComponents[] = 'perlengkapan';
             if ($hasPendaftaran) $activeComponents[] = 'pendaftaran';
+            if ($hasPerlengkapan) $activeComponents[] = 'perlengkapan';
             if ($hasDpp) $activeComponents[] = 'dpp';
             if ($hasGedung) $activeComponents[] = 'uang_gedung';
+            if ($hasUkt) $activeComponents[] = 'ukt';
 
             if (count($activeComponents) === 1) {
                 $comp = $activeComponents[0];
                 $terbayar[$comp] += $nom;
                 $terbayarTrx[$comp] = $t;
+                if ($comp === 'ukt') {
+                    $terbayar['pelunasan'] += $nom;
+                    $terbayarTrx['pelunasan'] = $t;
+                }
             } elseif (count($activeComponents) > 1) {
-                // Multi komponen dalam 1 transaksi
                 $keywords = [
-                    'perlengkapan' => 'Perlengkapan',
                     'pendaftaran'  => 'Pendaftaran|Formulir',
+                    'perlengkapan' => 'Perlengkapan',
                     'dpp'          => 'DPP|Pengembangan Pendidikan',
                     'uang_gedung'  => 'Gedung',
+                    'ukt'          => 'UKT|Kuliah Tunggal',
                 ];
                 foreach ($activeComponents as $comp) {
-                    $compNom = (float) ($kewajiban[$comp] ?? 0);
-                    if ($compNom <= 0 && $nom > 0 && preg_match('/(?:' . $keywords[$comp] . ')[^\n]*?Rp\s*([\d\.]+)/i', $detail, $m)) {
+                    $compNom = ($comp === 'dpp') ? (float) ($catalog['dpp']['price'] ?? $kewajiban['dpp']) : (float) ($kewajiban[$comp] ?? 0);
+                    if (preg_match('/(?:' . $keywords[$comp] . ')[^\n]*?Rp\s*([\d\.]+)/i', $detail, $m)) {
                         $compNom = (float) str_replace('.', '', $m[1]);
                     }
                     $terbayar[$comp] += $compNom;
                     $terbayarTrx[$comp] = $t;
+                    if ($comp === 'ukt') {
+                        $terbayar['pelunasan'] += $compNom;
+                        $terbayarTrx['pelunasan'] = $t;
+                    }
                 }
             } else {
                 // Fallback berdasarkan harga prodi aktual atau nominal standar jika detail pembayaran kosong
@@ -226,6 +295,8 @@ class PmbPembayaranController extends Controller
                     $terbayarTrx['perlengkapan'] = $t;
                     $terbayarTrx['dpp'] = $t;
                 } elseif ($nom >= 2000000) {
+                    $terbayar['ukt'] += $nom;
+                    $terbayarTrx['ukt'] = $t;
                     $terbayar['pelunasan'] += $nom;
                     $terbayarTrx['pelunasan'] = $t;
                 }
@@ -248,6 +319,19 @@ class PmbPembayaranController extends Controller
         ];
 
         foreach ($pendingTransaksis as $pt) {
+            $pSelectedItems = is_array($pt->selected_items) ? array_values(array_filter($pt->selected_items, fn($k) => is_string($k) && $k !== '')) : [];
+            if (!empty($pSelectedItems)) {
+                foreach ($pSelectedItems as $pKey) {
+                    if (array_key_exists($pKey, $pendingTrxByComp)) {
+                        $pendingTrxByComp[$pKey] = $pendingTrxByComp[$pKey] ?? $pt;
+                        if ($pKey === 'ukt') {
+                            $pendingTrxByComp['pelunasan'] = $pendingTrxByComp['pelunasan'] ?? $pt;
+                        }
+                    }
+                }
+                continue;
+            }
+
             $pDetail = (string) $pt->detail_pembayaran;
             $pJenis  = (string) $pt->jenis;
             $pCat    = (string) $pt->kategori;
@@ -271,6 +355,7 @@ class PmbPembayaranController extends Controller
             if ($isDp) {
                 $pendingTrxByComp['dp'] = $pendingTrxByComp['dp'] ?? $pt;
             } elseif ($isPel) {
+                $pendingTrxByComp['ukt'] = $pendingTrxByComp['ukt'] ?? $pt;
                 $pendingTrxByComp['pelunasan'] = $pendingTrxByComp['pelunasan'] ?? $pt;
             } else {
                 if (str_contains($pDetail, 'Perlengkapan') || $pJenis === 'Perlengkapan' || in_array($pNom, [600000, 900000, 1400000, 1100000])) {
@@ -285,24 +370,46 @@ class PmbPembayaranController extends Controller
                 if (str_contains($pDetail, 'Gedung') || $pJenis === 'Gedung') {
                     $pendingTrxByComp['uang_gedung'] = $pendingTrxByComp['uang_gedung'] ?? $pt;
                 }
+                if (str_contains($pDetail, 'UKT') || $pJenis === 'UKT') {
+                    $pendingTrxByComp['ukt'] = $pendingTrxByComp['ukt'] ?? $pt;
+                    $pendingTrxByComp['pelunasan'] = $pendingTrxByComp['pelunasan'] ?? $pt;
+                }
             }
         }
 
-        // Terapkan potongan voucher DPP aktif/terpakai pada kewajiban DPP (tanpa pengurangan ganda)
-        $dppSummary = VoucherDiscountService::getDppSummary($prospek);
+        // Terapkan potongan voucher aktif/terpakai pada komponen yang sesuai:
+        // Jika voucher digunakan pada transaksi UKT (atau DPP sudah dibayar penuh terpisah), alokasikan potongan ke UKT;
+        // jika digunakan pada DPP, potong DPP terlebih dahulu lalu sisanya ke UKT.
+        $dppSummary = VoucherDiscountService::getDppSummary($prospek, is_string($uktPeriod) ? $uktPeriod : null);
         $dppDiscount = (int) ($dppSummary['discount_amount'] ?? 0);
-        $kewajibanDppAwal = (int) $kewajiban['dpp'];
-        $kewajiban['dpp'] = max(0, $kewajibanDppAwal - $dppDiscount);
-        $dppVoucherDisplay = VoucherDiscountService::formatUsageForDisplay($dppSummary['active_usage'] ?? null);
+        $activeUsage = $dppSummary['active_usage'] ?? null;
+        $dppVoucherDisplay = VoucherDiscountService::formatUsageForDisplay($activeUsage);
 
-        // Tentukan kewajiban komponen 1x bayar
-        $oneTimeKewajiban = $kewajiban['perlengkapan'] + $kewajiban['pendaftaran'] + $kewajiban['dpp'] + $kewajiban['uang_gedung'];
+        $usageTrx = $activeUsage?->transaksi;
+        $usageItems = ($usageTrx && is_array($usageTrx->selected_items)) ? $usageTrx->selected_items : [];
+        $dppPaidWithoutVoucher = ($terbayar['dpp'] >= $kewajibanDppAwal) && $kewajibanDppAwal > 0
+            && ($usageTrx === null || $terbayarTrx['dpp']?->id !== $usageTrx->id);
 
-        // Target kewajiban pelunasan = total tagihan - (kewajiban 1x bayar + DP)
-        $kewajiban['pelunasan'] = max(0, $totalTagihan - ($oneTimeKewajiban + $kewajiban['dp']));
-        if ($terbayar['pelunasan'] > $kewajiban['pelunasan']) {
-            $kewajiban['pelunasan'] = (int) $terbayar['pelunasan'];
+        if ($dppDiscount > 0) {
+            if (($usageTrx && !in_array('dpp', $usageItems, true) && in_array('ukt', $usageItems, true)) || $dppPaidWithoutVoucher) {
+                $kewajiban['dpp'] = $kewajibanDppAwal;
+                $kewajiban['ukt'] = max(0, $kewajibanUkt - $dppDiscount);
+            } else {
+                $discountOnDpp = min($kewajibanDppAwal, $dppDiscount);
+                $kewajiban['dpp'] = max(0, $kewajibanDppAwal - $discountOnDpp);
+                $overflowDiscount = max(0, $dppDiscount - $discountOnDpp);
+                if ($overflowDiscount > 0) {
+                    $kewajiban['ukt'] = max(0, $kewajibanUkt - $overflowDiscount);
+                }
+            }
+        } else {
+            $kewajiban['dpp'] = $kewajibanDppAwal;
         }
+
+        if ($terbayar['ukt'] > $kewajiban['ukt']) {
+            $kewajiban['ukt'] = (int) $terbayar['ukt'];
+        }
+        $kewajiban['pelunasan'] = $kewajiban['ukt'];
 
         $rincian = [];
         foreach ($kewajiban as $key => $targetNominal) {
@@ -326,11 +433,11 @@ class PmbPembayaranController extends Controller
                     'sub' => $pendingTrx->metode_badge['sub'] . ' • Pending',
                 ]);
             } elseif ($targetNominal == 0 && $isLunas) {
-                $metodeDetail = ($key === 'dpp' && $dppVoucherDisplay) ? ('Voucher ' . $dppVoucherDisplay['voucher_code']) : 'Bebas Biaya';
+                $metodeDetail = ($key === 'dpp' && $dppVoucherDisplay) ? ('Voucher ' . $dppVoucherDisplay['voucher_code']) : 'Bebas Biaya (Gratis)';
                 $metodeBadge = [
                     'name'        => ($key === 'dpp' && $dppVoucherDisplay) ? 'Voucher 100%' : 'Bebas Biaya',
                     'sub'         => ($key === 'dpp' && $dppVoucherDisplay) ? $dppVoucherDisplay['voucher_code'] : 'Gratis',
-                    'badge_class' => 'bg-slate-50 text-slate-500 border-slate-200',
+                    'badge_class' => 'bg-emerald-50 text-emerald-700 border-emerald-200',
                     'icon'        => 'none',
                 ];
             } else {
@@ -340,12 +447,13 @@ class PmbPembayaranController extends Controller
 
             $rincian[$key] = [
                 'nama'         => match($key) {
-                    'perlengkapan' => 'Biaya Perlengkapan Kuliah',
                     'pendaftaran'  => 'Biaya Pendaftaran PMB',
+                    'perlengkapan' => 'Biaya Perlengkapan Kuliah',
                     'dpp'          => 'DPP (Dana Pengembangan Pendidikan)',
                     'uang_gedung'  => 'Biaya Uang Gedung',
+                    'ukt'          => $uktLabel,
                     'dp'           => 'Down Payment (DP)',
-                    'pelunasan'    => 'Pelunasan Biaya Kuliah',
+                    'pelunasan'    => $uktLabel,
                 },
                 'kewajiban'    => $targetNominal,
                 'terbayar'     => $paidNominal,
@@ -368,10 +476,12 @@ class PmbPembayaranController extends Controller
             }
         }
 
-        $totalKewajiban = $totalTagihan;
-        $totalTerbayar = array_sum($terbayar);
+        $totalKewajiban = $kewajiban['pendaftaran'] + $kewajiban['perlengkapan'] + $kewajiban['dpp'] + $kewajiban['uang_gedung'] + $kewajiban['ukt'];
+        $totalTerbayar = $terbayar['pendaftaran'] + $terbayar['perlengkapan'] + $terbayar['dpp'] + $terbayar['uang_gedung'] + $terbayar['ukt'] + $terbayar['dp'];
         $totalSisa = max(0, $totalKewajiban - $totalTerbayar);
-        $isSemuaLunas = ($totalSisa === 0 && ($totalTerbayar > 0 || ($dppVoucherDisplay['status'] ?? null) === VoucherUsage::STATUS_USED));
+        $allFiveLunas = collect(['pendaftaran', 'perlengkapan', 'dpp', 'uang_gedung', 'ukt'])
+            ->every(fn($k) => !empty($rincian[$k]['is_lunas']));
+        $isSemuaLunas = ($allFiveLunas && $totalSisa === 0 && ($totalTerbayar > 0 || ($dppVoucherDisplay['status'] ?? null) === VoucherUsage::STATUS_USED || ($totalKewajiban === 0 && $prospek->prodi_id !== null)));
 
         $pendingTrxCount = $transaksis->filter(function ($t) {
             $status = strtolower($t->payment_status ?? '');
@@ -413,9 +523,8 @@ class PmbPembayaranController extends Controller
             'user',
         ]);
 
-        // Filter: Tahun Akademik (Default ke TA aktif terbaru jika tidak dispesifikasikan)
-        $defaultTa = \App\Services\AkademikService::getAktifNama();
-        $selectedTa = $request->input('tahun_akademik', $defaultTa ?? 'all');
+        // Filter: Tahun Akademik (Default ke semua tahun akademik jika tidak dispesifikasikan)
+        $selectedTa = $request->input('tahun_akademik', 'all') ?: 'all';
         if ($selectedTa && $selectedTa !== 'all') {
             $query->where(function ($q) use ($selectedTa) {
                 $q->where('tahun_akademik', $selectedTa)
@@ -653,8 +762,7 @@ class PmbPembayaranController extends Controller
             : 0;
 
         $tahunAkademiks = \App\Models\TahunAkademik::orderBy('nama', 'desc')->get();
-        $defaultTa = \App\Services\AkademikService::getAktifNama();
-        $selectedTa = $request->input('tahun_akademik', $defaultTa ?? 'all');
+        $selectedTa = $request->input('tahun_akademik', 'all') ?: 'all';
 
         return view('pmb.pembayaran.index', compact(
             'rekapList',
