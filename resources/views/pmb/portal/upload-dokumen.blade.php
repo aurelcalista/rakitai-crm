@@ -526,10 +526,6 @@
                 Lihat Form Pendaftaran &rarr;
             </a>
 
-            <a href="{{ route('pmb.akun.status') }}"
-               class="w-full sm:w-auto px-6 py-3 rounded-xl font-bold text-xs sm:text-sm text-white bg-[#0b3d82] hover:bg-[#072b5c] transition text-center shadow-xs">
-                Cek Status Kelulusan
-            </a>
         </div>
     </div>
 
