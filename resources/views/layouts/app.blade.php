@@ -294,6 +294,81 @@ x-init="
                     </div>
                 </div>
 
+                {{-- Section: PMB UCIC (Admin, HM, CS) --}}
+                @if(in_array(strtolower(auth()->user()->role ?? ''), ['admin', 'hm', 'cs']))
+                <div x-show="sidebarCollapsed" class="w-8 mx-auto border-t border-slate-100"></div>
+
+                <div>
+                    <div x-show="!sidebarCollapsed" class="px-3 mb-2 text-[11px] font-bold text-blue-600 uppercase tracking-wider flex items-center justify-between">
+                        <span>PMB UCIC</span>
+                        <span class="text-[9px] px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 font-semibold border border-blue-200">Admisi</span>
+                    </div>
+                    <div class="space-y-1">
+                        <a 
+                            href="{{ route('pmb.dashboard') }}" 
+                            title="Dashboard PMB"
+                            class="flex items-center rounded-xl text-xs font-semibold transition {{ request()->routeIs('pmb.dashboard*') ? 'bg-blue-50 text-blue-700 font-bold border border-blue-100 shadow-xs' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900' }}"
+                            :class="sidebarCollapsed ? 'justify-center w-11 h-11 mx-auto p-0' : 'px-3 py-2.5 gap-3'"
+                        >
+                            <svg class="w-5 h-5 shrink-0 {{ request()->routeIs('pmb.dashboard*') ? 'text-blue-600' : 'text-slate-400' }}" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
+                            </svg>
+                            <span x-show="!sidebarCollapsed">Dashboard PMB</span>
+                        </a>
+
+                        <a 
+                            href="{{ route('pmb.pendaftar.index') }}" 
+                            title="Data Pendaftar"
+                            class="flex items-center rounded-xl text-xs font-semibold transition {{ request()->routeIs('pmb.pendaftar.*') ? 'bg-blue-50 text-blue-700 font-bold border border-blue-100 shadow-xs' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900' }}"
+                            :class="sidebarCollapsed ? 'justify-center w-11 h-11 mx-auto p-0' : 'px-3 py-2.5 gap-3'"
+                        >
+                            <svg class="w-5 h-5 shrink-0 {{ request()->routeIs('pmb.pendaftar.*') ? 'text-blue-600' : 'text-slate-400' }}" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
+                            </svg>
+                            <span x-show="!sidebarCollapsed">Data Pendaftar</span>
+                        </a>
+
+                        <a 
+                            href="{{ route('pmb.pembayaran.index') }}" 
+                            title="Data Pembayaran"
+                            class="flex items-center rounded-xl text-xs font-semibold transition {{ (request()->routeIs('pmb.pembayaran.*') || request()->routeIs('pmb.vouchers.*')) ? 'bg-blue-50 text-blue-700 font-bold border border-blue-100 shadow-xs' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900' }}"
+                            :class="sidebarCollapsed ? 'justify-center w-11 h-11 mx-auto p-0' : 'px-3 py-2.5 gap-3'"
+                        >
+                            <svg class="w-5 h-5 shrink-0 {{ (request()->routeIs('pmb.pembayaran.*') || request()->routeIs('pmb.vouchers.*')) ? 'text-blue-600' : 'text-slate-400' }}" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
+                            </svg>
+                            <span x-show="!sidebarCollapsed">Data Pembayaran</span>
+                        </a>
+
+                        <a 
+                            href="{{ route('pmb.agent.index') }}" 
+                            title="Rekapitulasi Agent"
+                            class="flex items-center rounded-xl text-xs font-semibold transition {{ request()->routeIs('pmb.agent.*') ? 'bg-blue-50 text-blue-700 font-bold border border-blue-100 shadow-xs' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900' }}"
+                            :class="sidebarCollapsed ? 'justify-center w-11 h-11 mx-auto p-0' : 'px-3 py-2.5 gap-3'"
+                        >
+                            <svg class="w-5 h-5 shrink-0 {{ request()->routeIs('pmb.agent.*') ? 'text-blue-600' : 'text-slate-400' }}" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+                            </svg>
+                            <span x-show="!sidebarCollapsed">Rekapitulasi Agent</span>
+                        </a>
+
+                        @if(in_array(strtolower(auth()->user()->role ?? ''), ['hm']))
+                        <a 
+                            href="{{ route('pmb.admin.index') }}" 
+                            title="Data Admin"
+                            class="flex items-center rounded-xl text-xs font-semibold transition {{ request()->routeIs('pmb.admin.*') ? 'bg-blue-50 text-blue-700 font-bold border border-blue-100 shadow-xs' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900' }}"
+                            :class="sidebarCollapsed ? 'justify-center w-11 h-11 mx-auto p-0' : 'px-3 py-2.5 gap-3'"
+                        >
+                            <svg class="w-5 h-5 shrink-0 {{ request()->routeIs('pmb.admin.*') ? 'text-blue-600' : 'text-slate-400' }}" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V8a2 2 0 00-2-2h-5m-4 0V5a2 2 0 114 0v1m-4 0a2 2 0 104 0m-5 8a2 2 0 100-4 2 2 0 000 4zm0 0c1.306 0 2.417.835 2.83 2H9.17A3.001 3.001 0 0112 14z" />
+                            </svg>
+                            <span x-show="!sidebarCollapsed">Data Admin</span>
+                        </a>
+                        @endif
+                    </div>
+                </div>
+                @endif
+
                 @if(in_array(strtolower(auth()->user()->role), ['sales', 'cs', 'eo', 'spv', 'hm']))
                 <div x-show="sidebarCollapsed" class="w-8 mx-auto border-t border-slate-100"></div>
 
@@ -721,17 +796,6 @@ x-init="
                                 </svg>
                                 <span x-show="!sidebarCollapsed">Potensi Wilayah</span>
                             </a>
-                            <a 
-                                href="{{ route('sales.pembayaran.index') }}" 
-                                title="Riwayat Pembayaran"
-                                class="flex items-center rounded-xl text-xs font-semibold transition {{ request()->routeIs('sales.pembayaran.*') ? 'bg-blue-50 text-blue-700 font-bold border border-blue-100 shadow-xs' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900' }}"
-                                :class="sidebarCollapsed ? 'justify-center w-11 h-11 mx-auto p-0' : 'px-3 py-2.5 gap-3'"
-                            >
-                                <svg class="w-5 h-5 shrink-0 {{ request()->routeIs('sales.pembayaran.*') ? 'text-blue-600' : 'text-slate-400' }}" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
-                                </svg>
-                                <span x-show="!sidebarCollapsed">Riwayat Pembayaran</span>
-                            </a>
                             @else
                             <a 
                                 href="{{ route('follow-up.index') }}" 
@@ -745,25 +809,6 @@ x-init="
                                     </svg>
                                 </div>
                                 <span x-show="!sidebarCollapsed">Follow Up</span>
-                            </a>
-                            @endif
-
-                            {{-- Verifikasi Pembayaran untuk CS / Admin / HM --}}
-                            @if(in_array($currentUser['role'], ['CS', 'Admin', 'HM']))
-                            @php $pendingVerifikasiCount = \App\Models\Transaksi::where('payment_status', \App\Models\Transaksi::STATUS_PENDING)->distinct('prospek_id')->count('prospek_id'); @endphp
-                            <a 
-                                href="{{ route('cs.verifikasi.index') }}" 
-                                title="Verifikasi Pembayaran ({{ $pendingVerifikasiCount }} Menunggu)"
-                                class="flex items-center rounded-xl text-xs font-semibold transition {{ request()->routeIs('cs.verifikasi.*') ? 'bg-amber-50 text-amber-700 font-bold border border-amber-100 shadow-xs' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900' }}"
-                                :class="sidebarCollapsed ? 'justify-center w-11 h-11 mx-auto p-0' : 'px-3 py-2.5 gap-3'"
-                            >
-                                <svg class="w-5 h-5 shrink-0 {{ request()->routeIs('cs.verifikasi.*') ? 'text-amber-600' : 'text-slate-400' }}" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                </svg>
-                                <span x-show="!sidebarCollapsed">Verifikasi Bayar</span>
-                                @if($pendingVerifikasiCount > 0)
-                                    <span x-show="!sidebarCollapsed" class="ml-auto px-1.5 py-0.5 rounded-full text-[10px] bg-amber-100 text-amber-800 font-bold">{{ $pendingVerifikasiCount }}</span>
-                                @endif
                             </a>
                             @endif
 
@@ -1408,6 +1453,74 @@ x-init="
                     </div>
                 </div>
 
+                {{-- SECTION: PMB UCIC (Mobile: Admin, HM, CS) --}}
+                @if(in_array(strtolower(auth()->user()->role ?? ''), ['admin', 'hm', 'cs']))
+                <div x-show="matches('pmb penerimaan mahasiswa baru pendaftar formulir ujian pembayaran admin admisi')">
+                    <div class="px-3 mb-1.5 text-[10px] font-bold text-blue-600 uppercase tracking-wider flex items-center justify-between">
+                        <span>PMB UCIC</span>
+                        <span class="text-[9px] px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 font-semibold border border-blue-200">Admisi</span>
+                    </div>
+                    <div class="space-y-1">
+                        <a 
+                            href="{{ route('pmb.dashboard') }}" 
+                            @click="mobileMenuOpen = false"
+                            class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition {{ request()->routeIs('pmb.dashboard*') ? 'bg-blue-50 text-blue-700 font-bold border border-blue-100 shadow-xs' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900' }}"
+                        >
+                            <svg class="w-5 h-5 shrink-0 {{ request()->routeIs('pmb.dashboard*') ? 'text-blue-600' : 'text-slate-400' }}" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
+                            </svg>
+                            <span class="flex-1">Dashboard PMB</span>
+                        </a>
+
+                        <a 
+                            href="{{ route('pmb.pendaftar.index') }}" 
+                            @click="mobileMenuOpen = false"
+                            class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition {{ request()->routeIs('pmb.pendaftar.*') ? 'bg-blue-50 text-blue-700 font-bold border border-blue-100 shadow-xs' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900' }}"
+                        >
+                            <svg class="w-5 h-5 shrink-0 {{ request()->routeIs('pmb.pendaftar.*') ? 'text-blue-600' : 'text-slate-400' }}" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
+                            </svg>
+                            <span class="flex-1">Data Pendaftar</span>
+                        </a>
+
+                        <a 
+                            href="{{ route('pmb.pembayaran.index') }}" 
+                            @click="mobileMenuOpen = false"
+                            class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition {{ (request()->routeIs('pmb.pembayaran.*') || request()->routeIs('pmb.vouchers.*')) ? 'bg-blue-50 text-blue-700 font-bold border border-blue-100 shadow-xs' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900' }}"
+                        >
+                            <svg class="w-5 h-5 shrink-0 {{ (request()->routeIs('pmb.pembayaran.*') || request()->routeIs('pmb.vouchers.*')) ? 'text-blue-600' : 'text-slate-400' }}" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
+                            </svg>
+                            <span class="flex-1">Data Pembayaran</span>
+                        </a>
+
+                        <a 
+                            href="{{ route('pmb.agent.index') }}" 
+                            @click="mobileMenuOpen = false"
+                            class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition {{ request()->routeIs('pmb.agent.*') ? 'bg-blue-50 text-blue-700 font-bold border border-blue-100 shadow-xs' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900' }}"
+                        >
+                            <svg class="w-5 h-5 shrink-0 {{ request()->routeIs('pmb.agent.*') ? 'text-blue-600' : 'text-slate-400' }}" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+                            </svg>
+                            <span class="flex-1">Rekapitulasi Agent</span>
+                        </a>
+
+                        @if(in_array(strtolower(auth()->user()->role ?? ''), ['hm']))
+                        <a 
+                            href="{{ route('pmb.admin.index') }}" 
+                            @click="mobileMenuOpen = false"
+                            class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition {{ request()->routeIs('pmb.admin.*') ? 'bg-blue-50 text-blue-700 font-bold border border-blue-100 shadow-xs' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900' }}"
+                        >
+                            <svg class="w-5 h-5 shrink-0 {{ request()->routeIs('pmb.admin.*') ? 'text-blue-600' : 'text-slate-400' }}" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V8a2 2 0 00-2-2h-5m-4 0V5a2 2 0 114 0v1m-4 0a2 2 0 104 0m-5 8a2 2 0 100-4 2 2 0 000 4zm0 0c1.306 0 2.417.835 2.83 2H9.17A3.001 3.001 0 0112 14z" />
+                            </svg>
+                            <span class="flex-1">Data Admin</span>
+                        </a>
+                        @endif
+                    </div>
+                </div>
+                @endif
+
                 @if(in_array(strtolower(auth()->user()->role), ['sales', 'cs', 'eo', 'spv', 'hm']))
                 <!-- SECTION: ABSENSI -->
                 <div x-show="matches('absensi kehadiran input absen kelola absen staf')">
@@ -1865,19 +1978,7 @@ x-init="
                                     <span class="flex-1">Potensi Wilayah</span>
                                 </a>
 
-                                <a 
-                                    href="{{ route('sales.pembayaran.index') }}" 
-                                    @click="mobileMenuOpen = false"
-                                    data-menu-keywords="riwayat pembayaran transaksi transfer billing invoice closing sales bayar"
-                                    x-show="matches('riwayat pembayaran transaksi transfer billing invoice closing sales bayar')"
-                                    class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition {{ request()->routeIs('sales.pembayaran.*') ? 'bg-blue-50 text-blue-700 font-bold border border-blue-100 shadow-xs' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900' }}"
-                                >
-                                    <svg class="w-5 h-5 shrink-0 {{ request()->routeIs('sales.pembayaran.*') ? 'text-blue-600' : 'text-slate-400' }}" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
-                                    </svg>
-                                    <span class="flex-1">Riwayat Pembayaran</span>
-                                </a>
-                            @else
+                                @else
                                 <a 
                                     href="{{ route('follow-up.index') }}" 
                                     @click="mobileMenuOpen = false"
@@ -1890,26 +1991,6 @@ x-init="
                                     </svg>
                                     <span class="flex-1">Follow Up</span>
                                 </a>
-                            @endif
-
-                            {{-- Verifikasi Pembayaran untuk CS / Admin / HM --}}
-                            @if(in_array($currentUser['role'], ['CS', 'Admin', 'HM']))
-                            @php $pendingVerifikasiCount = \App\Models\Transaksi::where('payment_status', \App\Models\Transaksi::STATUS_PENDING)->distinct('prospek_id')->count('prospek_id'); @endphp
-                            <a 
-                                href="{{ route('cs.verifikasi.index') }}" 
-                                @click="mobileMenuOpen = false"
-                                data-menu-keywords="verifikasi pembayaran validasi bukti transfer bayar cs admin hm termin keuangan"
-                                x-show="matches('verifikasi pembayaran validasi bukti transfer bayar cs admin hm termin keuangan')"
-                                class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition {{ request()->routeIs('cs.verifikasi.*') ? 'bg-amber-50 text-amber-700 font-bold border border-amber-100 shadow-xs' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900' }}"
-                            >
-                                <svg class="w-5 h-5 shrink-0 {{ request()->routeIs('cs.verifikasi.*') ? 'text-amber-600' : 'text-slate-400' }}" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                </svg>
-                                <span class="flex-1">Verifikasi Bayar</span>
-                                @if($pendingVerifikasiCount > 0)
-                                    <span class="px-1.5 py-0.5 rounded-full text-[10px] bg-amber-100 text-amber-800 font-bold">{{ $pendingVerifikasiCount }}</span>
-                                @endif
-                            </a>
                             @endif
 
                             <a 
@@ -2390,7 +2471,7 @@ x-init="
                                         <div>
                                             <label class="block text-[11px] font-semibold text-slate-700 mb-1">Telepon Sekolah</label>
                                             <input 
-                                                type="text" 
+                                                type="number" 
                                                 name="sekolah_telepon" 
                                                 placeholder="Contoh: (0231) 201234" 
                                                 class="w-full text-xs px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-800 font-medium placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 transition"
@@ -3513,6 +3594,152 @@ x-init="
                             <input type="text" name="dosen_pemateri" placeholder="Contoh: Dr. Ir. H. Ahmad, M.T." class="w-full text-xs sm:text-sm px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 transition">
                         </div>
                     </div>
+
+                    @if(($currentUser['role'] ?? auth()->user()->role ?? '') === 'CS')
+                    @php
+                        $layoutCsUsers = \App\Models\User::where('role', 'CS')->where('status', 'Aktif')->where('id', '!=', auth()->id())->get(['id', 'name', 'email']);
+                    @endphp
+                    <!-- Section: PARTICIPATING CS MEMBERS (CS Collaborative Visit) -->
+                    <div class="bg-slate-50/80 p-4 rounded-xl border border-slate-200/70 space-y-3"
+                         x-data="{
+                             openCs: false,
+                             searchCs: '',
+                             selectedCs: [],
+                             membersCs: {{ json_encode($layoutCsUsers) }},
+                             get filteredCs() {
+                                 if (!this.searchCs.trim()) return this.membersCs;
+                                 const q = this.searchCs.toLowerCase();
+                                 return this.membersCs.filter(m => m.name.toLowerCase().includes(q) || (m.email && m.email.toLowerCase().includes(q)));
+                             },
+                             get selectedMembers() {
+                                 return this.membersCs.filter(m => this.selectedCs.includes(m.id));
+                             },
+                             toggleCs(id) {
+                                 const numId = Number(id);
+                                 if (this.selectedCs.includes(numId)) {
+                                     this.selectedCs = this.selectedCs.filter(x => x !== numId);
+                                 } else {
+                                     this.selectedCs.push(numId);
+                                 }
+                             },
+                             clearAll() {
+                                 this.selectedCs = [];
+                             },
+                             getInitials(name) {
+                                 if (!name) return 'CS';
+                                 const parts = name.trim().split(/\s+/);
+                                 if (parts.length === 1) return parts[0].substring(0, 2).toUpperCase();
+                                 return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+                             }
+                         }">
+                        <div class="flex items-center justify-between">
+                            <h4 class="text-xs font-bold text-slate-800 uppercase tracking-wide flex items-center gap-1.5">
+                                <svg class="w-4 h-4 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" /></svg>
+                                <span>Participating CS Members</span>
+                            </h4>
+                            <span class="text-[10px] text-blue-600 font-bold bg-blue-50 px-2 py-0.5 rounded-md">Opsional</span>
+                        </div>
+                        <template x-for="id in selectedCs" :key="id">
+                            <input type="hidden" name="participant_ids[]" :value="id">
+                        </template>
+                        <div class="relative w-full text-left" @click.outside="openCs = false" @keydown.escape="openCs = false">
+                            <button 
+                                type="button"
+                                @click="openCs = !openCs; if(openCs) { $nextTick(() => $refs.modalSearchCsInput && $refs.modalSearchCsInput.focus()); }"
+                                class="w-full min-h-[42px] text-xs px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 cursor-pointer flex items-center justify-between transition text-left"
+                                :class="openCs ? 'ring-2 ring-blue-500/20 border-blue-600 shadow-xs' : ''"
+                            >
+                                <div class="flex-1 min-w-0 pr-2">
+                                    <template x-if="selectedCs.length === 0">
+                                        <div class="flex items-center gap-1.5 text-slate-400">
+                                            <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" /></svg>
+                                            <span class="truncate">Pilih rekan CS yang ikut serta...</span>
+                                        </div>
+                                    </template>
+                                    <template x-if="selectedCs.length > 0">
+                                        <div class="flex flex-wrap items-center gap-1.5">
+                                            <template x-for="m in selectedMembers" :key="m.id">
+                                                <span class="inline-flex items-center gap-1 pl-1.5 pr-2 py-0.5 rounded-lg bg-blue-50 text-blue-700 border border-blue-200/80 text-[11px] font-semibold">
+                                                    <span class="w-4 h-4 rounded-full bg-blue-600 text-white text-[9px] font-bold flex items-center justify-center shrink-0" x-text="getInitials(m.name)"></span>
+                                                    <span class="max-w-[120px] truncate" x-text="m.name"></span>
+                                                    <span @click.stop="toggleCs(m.id)" class="p-0.5 rounded-full hover:bg-blue-200 text-blue-500 hover:text-blue-900 cursor-pointer">
+                                                        <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/></svg>
+                                                    </span>
+                                                </span>
+                                            </template>
+                                        </div>
+                                    </template>
+                                </div>
+                                <div class="flex items-center gap-1.5 shrink-0">
+                                    <template x-if="selectedCs.length > 0">
+                                        <span @click.stop="clearAll()" class="p-1 rounded-full hover:bg-slate-200 text-slate-400 hover:text-rose-600 transition cursor-pointer" title="Hapus pilihan">
+                                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                                        </span>
+                                    </template>
+                                    <svg class="w-4 h-4 text-slate-400 transition-transform duration-200" :class="openCs ? 'rotate-180 text-blue-600' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                                    </svg>
+                                </div>
+                            </button>
+
+                            <div 
+                                x-show="openCs" 
+                                x-cloak 
+                                x-transition:enter="transition ease-out duration-100"
+                                x-transition:enter-start="transform opacity-0 scale-95"
+                                x-transition:enter-end="transform opacity-100 scale-100"
+                                x-transition:leave="transition ease-in duration-75"
+                                x-transition:leave-start="transform opacity-100 scale-100"
+                                x-transition:leave-end="transform opacity-0 scale-95"
+                                class="absolute z-50 mt-1.5 w-full rounded-xl bg-white border border-slate-200/90 shadow-xl overflow-hidden text-xs"
+                            >
+                                <div class="p-2 border-b border-slate-100 bg-slate-50/80">
+                                    <div class="relative flex items-center">
+                                        <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+                                        </div>
+                                        <input 
+                                            x-ref="modalSearchCsInput" 
+                                            type="text" 
+                                            x-model="searchCs" 
+                                            placeholder="Cari nama CS..." 
+                                            style="padding-left: 2.25rem !important;"
+                                            class="w-full pr-3 py-1.5 rounded-lg text-xs bg-white border border-slate-200 text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 shadow-2xs"
+                                        >
+                                    </div>
+                                </div>
+                                <div class="max-h-48 overflow-y-auto divide-y divide-slate-50 p-1">
+                                    <template x-for="m in filteredCs" :key="m.id">
+                                        <div 
+                                            @click="toggleCs(m.id)" 
+                                            class="flex items-center justify-between px-2.5 py-2 rounded-lg cursor-pointer transition"
+                                            :class="selectedCs.includes(m.id) ? 'bg-blue-50 text-blue-900 font-bold' : 'text-slate-700 hover:bg-slate-50'"
+                                        >
+                                            <div class="flex items-center gap-2.5 min-w-0">
+                                                <div class="w-6 h-6 rounded-md flex items-center justify-center font-bold text-[9px] shrink-0"
+                                                     :class="selectedCs.includes(m.id) ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'"
+                                                     x-text="getInitials(m.name)"></div>
+                                                <span class="truncate text-xs" x-text="m.name"></span>
+                                            </div>
+                                            <div class="flex items-center gap-2 shrink-0">
+                                                <span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">CS</span>
+                                                <div class="w-4 h-4 rounded border flex items-center justify-center transition"
+                                                     :class="selectedCs.includes(m.id) ? 'bg-blue-600 border-blue-600 text-white' : 'border-slate-300 bg-white'">
+                                                    <template x-if="selectedCs.includes(m.id)">
+                                                        <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" /></svg>
+                                                    </template>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </template>
+                                    <template x-if="filteredCs.length === 0">
+                                        <p class="text-[11px] text-slate-400 py-3 text-center">Tidak ada anggota CS cocok.</p>
+                                    </template>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    @endif
 
                     <!-- Section: CATATAN -->
                     <div>

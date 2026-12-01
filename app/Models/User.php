@@ -21,6 +21,7 @@ use Laravel\Sanctum\HasApiTokens;
     'role',
     'jabatan',
     'status',
+    'agent',
     'last_login_at',
     'password',
     'wilayah_id',
@@ -253,6 +254,14 @@ class User extends Authenticatable
     }
 
     /**
+     * Prospects where this user is the CS handler.
+     */
+    public function csProspeks()
+    {
+        return $this->hasMany(Prospek::class, 'cs_id');
+    }
+
+    /**
      * Prospects where this user is the owner (creator).
      */
     public function ownedProspeks()
@@ -274,6 +283,14 @@ class User extends Authenticatable
     public function kunjungans()
     {
         return $this->hasMany(Kunjungan::class, 'sales_id');
+    }
+
+    /**
+     * Shared field visits where this user is tagged as a collaborative participant.
+     */
+    public function sharedKunjungans()
+    {
+        return $this->belongsToMany(Kunjungan::class, 'kunjungan_users', 'user_id', 'kunjungan_id')->withTimestamps();
     }
 
     /**
@@ -578,6 +595,14 @@ class User extends Authenticatable
         return $this->belongsToMany(Event::class, 'event_sales', 'sales_id', 'event_id')
             ->withPivot('assigned_by_spv_id')
             ->withTimestamps();
+    }
+
+    /**
+     * Prospek associated with this user (for Camaba role).
+     */
+    public function prospek()
+    {
+        return $this->hasOne(Prospek::class, 'user_id');
     }
 }
 

@@ -279,7 +279,7 @@
                                 <div>
                                     <label class="block text-[11px] font-semibold text-slate-700 mb-1">Telepon Sekolah</label>
                                     <input 
-                                        type="text" 
+                                        type="number" 
                                         name="sekolah_telepon" 
                                         value="{{ old('sekolah_telepon') }}"
                                         placeholder="Contoh: (0231) 201234" 

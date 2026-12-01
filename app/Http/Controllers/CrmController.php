@@ -471,6 +471,15 @@ class CrmController extends Controller
             ? \Illuminate\Support\Facades\Storage::url($k->foto_path)
             : null;
 
+        $user = auth()->user();
+        $isCreator = $user ? ((int) $k->sales_id === (int) $user->id) : false;
+        $isParticipant = $user ? $k->participants->contains('id', $user->id) : false;
+        $participantsList = $k->participants->map(fn ($p) => [
+            'id' => $p->id,
+            'name' => $p->name,
+            'role' => $p->role,
+        ])->values()->toArray();
+
         return [
             'id'        => $k->id,
             'name'      => $k->nama_institusi ?? $k->tujuan_kunjungan ?? '-',
@@ -478,6 +487,14 @@ class CrmController extends Controller
             'pic'       => $k->pic_name ?? '-',
             'whatsapp'  => $k->pic_whatsapp ?? '-',
             'sales'     => $k->sales ? $k->sales->name : '-',
+            'creator_id'               => $k->sales_id,
+            'creator_name'             => $k->sales ? $k->sales->name : '-',
+            'creator_role'             => $k->sales ? $k->sales->role : '-',
+            'is_creator'               => $isCreator,
+            'is_shared'                => !$isCreator && $isParticipant,
+            'participants'             => $participantsList,
+            'participants_count'       => count($participantsList),
+            'participants_str'         => $k->participants->pluck('name')->implode(', '),
             'date'      => $k->tanggal ? $k->tanggal->format('d M Y') : '-',
             'raw_date'  => $k->tanggal ? \Carbon\Carbon::parse($k->tanggal)->format('Y-m-d') : '',
             'time'      => $k->waktu ?? '-',
@@ -740,7 +757,14 @@ class CrmController extends Controller
 
         // 2. Data Prospek Baru Serah Terima (Handover) & Pemantauan SLA 2 Jam
         $handoverProspects = \App\Models\Prospek::with(['sales', 'sekolah', 'perusahaan'])
-            ->whereIn('status', ['FORMULIR', '05 FORMULIR'])
+            ->where(function ($sq) {
+                $sq->whereIn('status', ['FORMULIR', '05 FORMULIR'])
+                   ->orWhere(function ($pq) {
+                       $pq->where('category', 'PMB Online')
+                          ->where('status_formulir', 'Sudah Isi')
+                          ->whereNotIn('status', ['LUNAS', 'DINGIN', 'CANCEL']);
+                   });
+            })
             ->where(function ($q) use ($user) {
                 if ($user) {
                     $q->where('cs_id', $user->id)
@@ -1369,6 +1393,12 @@ class CrmController extends Controller
         if ($request && $request->filled('end_date')) {
             $query->whereDate('created_at', '<=', $request->end_date);
         }
+        if ($request && $request->filled('tahun_akademik') && $request->tahun_akademik !== 'all') {
+            $query->where('tahun_akademik', $request->tahun_akademik);
+        }
+        if ($request && $request->filled('academic_year_id') && $request->academic_year_id !== 'all') {
+            $query->where('academic_year_id', $request->academic_year_id);
+        }
 
         $prospectsRaw = $query->orderBy('updated_at', 'desc')->get();
 
@@ -1458,6 +1488,8 @@ class CrmController extends Controller
                 'prodi_nama' => $p->prodi ? $p->prodi->nama : (!empty($p->category) ? $p->category : '-'),
                 'prodi_lainnya' => $p->prodi_lainnya ?? '',
                 'sekolah_id' => $p->sekolah_id,
+                'academic_year_id' => $p->academic_year_id,
+                'tahun_akademik' => $p->tahun_akademik,
                 'status' => $p->status,
                 'stage_number' => $p->stage_number,
                 'takeover_sales' => $p->sales ? $p->sales->name : null,
@@ -1709,7 +1741,10 @@ class CrmController extends Controller
             ];
         }
 
-        return view('prospek.index', compact('prospects', 'sekolahs', 'perusahaans', 'statuses', 'isHm', 'spvs', 'salesList', 'csMetrics', 'salesMetrics', 'prodis', 'gelombangList'));
+        $tahunAkademiksList = \App\Models\TahunAkademik::orderBy('nama', 'desc')->get();
+        $defaultTahunAkademik = \App\Services\AkademikService::getAktifNama();
+
+        return view('prospek.index', compact('prospects', 'sekolahs', 'perusahaans', 'statuses', 'isHm', 'spvs', 'salesList', 'csMetrics', 'salesMetrics', 'prodis', 'gelombangList', 'tahunAkademiksList', 'defaultTahunAkademik'));
     }
 
     public function prospekStore(Request $request)
@@ -2111,6 +2146,8 @@ class CrmController extends Controller
         $prospect = [
             'id' => $prospectRaw->id,
             'name' => $prospectRaw->name,
+            'academic_year_id' => $prospectRaw->academic_year_id,
+            'tahun_akademik' => $prospectRaw->tahun_akademik ?: ($prospectRaw->academicYear?->nama ?? '-'),
             'no_registrasi' => $prospectRaw->no_registrasi ?? '',
             'gelombang' => $prospectRaw->gelombang ?? '',
             'type' => $prospectRaw->type,
@@ -2205,6 +2242,7 @@ class CrmController extends Controller
         $sekolahsList        = \App\Models\Sekolah::getDynamicSchools();
         $perusahaansList     = \App\Models\Perusahaan::getDynamicPerusahaans();
         $prodisList          = \App\Models\Prodi::where('status', 'Aktif')->orderBy('nama')->get();
+        $tahunAkademiksList  = \App\Models\TahunAkademik::orderByDesc('nama')->get();
         $gelombangList       = \App\Models\MasterData::where('type', 'gelombang')->where('status', 'Aktif')->orderBy('id')->get();
         $sumberProspekList   = \App\Models\MasterData::where('type', 'sumber_prospek')->where('status', 'Aktif')->get();
         $kategoriProspekList = \App\Models\MasterData::where('type', 'kategori_prospek')->where('status', 'Aktif')->get();
@@ -2222,7 +2260,7 @@ class CrmController extends Controller
         return view('prospek.show', compact(
             'prospect', 'allStages', 'salesTeam', 'csTeam', 'prospectRaw', 'prospekModel', 'transaksis', 'followUps',
             'sekolahsList', 'perusahaansList', 'prodisList', 'gelombangList', 'sumberProspekList', 'kategoriProspekList',
-            'kategoriSekolahList', 'wilayahKabupatenList',
+            'kategoriSekolahList', 'wilayahKabupatenList', 'tahunAkademiksList',
             'lostReasons', 'metodeOptions', 'isHandler',
             'hasPendingTrx', 'pendingList', 'hasVerifiedTermin1', 'hasVerifiedFormulir', 'totalPaid', 'totalPending'
         ));
@@ -2244,6 +2282,8 @@ class CrmController extends Controller
             'status' => 'required|string',
             'no_registrasi' => 'nullable|string|max:100',
             'gelombang' => 'nullable|string|max:100',
+            'academic_year_id' => 'nullable|exists:tahun_akademiks,id',
+            'tahun_akademik' => 'nullable|string|max:20',
             'type' => 'nullable|string',
             'name' => 'nullable|string',
             'pic' => 'nullable|string',
@@ -2269,18 +2309,30 @@ class CrmController extends Controller
         $user = auth()->user();
         $oldStatus = $prospek->status;
         $newStatus = strtoupper($request->status);
+        $oldAcademicYearId = $prospek->academic_year_id;
+        $oldAcademicYearName = $prospek->tahun_akademik;
+
+        if ($request->has('academic_year_id')) {
+            $newTaId = $request->input('academic_year_id');
+            if ($newTaId) {
+                $taModel = \App\Models\TahunAkademik::find($newTaId);
+                if ($taModel) {
+                    $validated['academic_year_id'] = $taModel->id;
+                    $validated['tahun_akademik'] = $taModel->nama;
+                }
+            } else {
+                $validated['academic_year_id'] = null;
+                $validated['tahun_akademik'] = null;
+            }
+        }
 
         // Status LUNAS cannot be changed to anything else
         if ($oldStatus === 'LUNAS' && $newStatus !== 'LUNAS') {
             return redirect()->back()->withErrors(['status' => 'Prospek yang sudah Lunas tidak dapat diubah statusnya.']);
         }
 
-        if ($user && strtolower($user->role) === 'sales' && $newStatus === 'LUNAS') {
-            return redirect()->back()->withErrors(['status' => 'Sales tidak dapat mengubah status menjadi Lunas.']);
-        }
-
-        if ($user && strtolower($user->role) === 'cs') {
-            // CS di CRM UCIC berwenang mengubah semua status prospek
+        if ($user && in_array(strtolower($user->role), ['sales', 'cs']) && $newStatus === 'LUNAS' && $oldStatus !== 'LUNAS') {
+            return redirect()->back()->withErrors(['status' => 'Status LUNAS hanya dapat diperbarui secara otomatis setelah pembayaran terkonfirmasi via Midtrans.']);
         }
 
         if ($newStatus === 'LUNAS' && !\App\Services\ProspekService::isClosingValid($prospek)) {
@@ -2371,6 +2423,19 @@ class CrmController extends Controller
 
         $prospek->update($validated);
 
+        if ($request->has('academic_year_id') && ($oldAcademicYearId != ($validated['academic_year_id'] ?? null))) {
+            $newTaName = $validated['tahun_akademik'] ?? 'Kosong';
+            $oldTaName = $oldAcademicYearName ?: ($oldAcademicYearId ? 'ID ' . $oldAcademicYearId : 'Belum Diisi');
+            ProspekTimeline::create([
+                'prospek_id' => $prospek->id,
+                'user_id' => auth()->id() ?? 1,
+                'title' => 'Tahun Akademik Diperbarui',
+                'notes' => "Tahun Akademik diubah dari {$oldTaName} menjadi {$newTaName} oleh " . (auth()->user()->name ?? 'User'),
+                'status_after' => $prospek->status,
+                'time' => now(),
+            ]);
+        }
+
         if ($oldStatus !== $prospek->status) {
             ProspekTimeline::create([
                 'prospek_id' => $prospek->id,
@@ -2399,7 +2464,15 @@ class CrmController extends Controller
     {
         $prospek = Prospek::findOrFail($id);
         \Illuminate\Support\Facades\Gate::authorize('delete', $prospek);
-        $prospek->delete();
+        // Pertahankan hard delete untuk prospek CRM non-transaksi agar tidak merusak behavior lama,
+        // namun lindungi riwayat transaksi keuangan jika prospek sudah memiliki transaksi PMB.
+        if ($prospek->transaksis()->exists()) {
+            $prospek->deleted_by = auth()->id();
+            $prospek->saveQuietly();
+            $prospek->delete();
+        } else {
+            $prospek->forceDelete();
+        }
         
         $referer = request()->header('referer');
         if ($referer && str_contains($referer, '/prospek/' . $id)) {
@@ -2628,14 +2701,9 @@ class CrmController extends Controller
             return response()->json(['success' => false, 'message' => 'Prospek yang sudah Lunas tidak dapat diubah statusnya.'], 403);
         }
 
-        // Sales cannot transition a prospect to LUNAS directly
-        if ($user && strtolower($user->role) === 'sales' && $newStatus === 'LUNAS') {
-            return response()->json(['success' => false, 'message' => 'Sales tidak dapat mengubah status menjadi Lunas.'], 403);
-        }
-
-        // CS is restricted to its authorized stages
-        if ($user && strtolower($user->role) === 'cs') {
-            // CS di CRM UCIC berwenang mengubah semua status prospek – tidak ada pembatasan stage
+        // Role Sales dan CS tidak dapat mengubah status menjadi LUNAS secara manual
+        if ($user && in_array(strtolower($user->role), ['sales', 'cs']) && $newStatus === 'LUNAS') {
+            return response()->json(['success' => false, 'message' => 'Status LUNAS hanya dapat diperbarui secara otomatis setelah pembayaran terkonfirmasi via Midtrans.'], 403);
         }
 
         // Changing status to LUNAS strictly requires verified closing payments (Formulir + Termin 1)
@@ -2674,13 +2742,20 @@ class CrmController extends Controller
     public function kunjunganIndex(): View
     {
         $user = auth()->user();
-        $query = \App\Models\Kunjungan::with('sales')
+        $query = \App\Models\Kunjungan::with(['sales', 'participants'])
             ->orderBy('tanggal', 'desc');
 
         if ($user) {
             $role = strtolower($user->role);
             if ($role === 'sales') {
                 $query->where('sales_id', $user->id);
+            } elseif ($role === 'cs') {
+                $query->where(function ($q) use ($user) {
+                    $q->where('sales_id', $user->id)
+                      ->orWhereHas('participants', function ($pq) use ($user) {
+                          $pq->where('users.id', $user->id);
+                      });
+                });
             } elseif ($role === 'spv') {
                 $salesIds = $user->teamMemberIds();
                 $query->whereIn('sales_id', $salesIds);
@@ -2704,6 +2779,43 @@ class CrmController extends Controller
     public function kunjunganStore(Request $request)
     {
         $user = auth()->user();
+
+        $rawParticipants = $request->input('participant_ids', $request->input('cs_participants', []));
+        if (!is_array($rawParticipants)) {
+            $rawParticipants = !empty($rawParticipants) ? [$rawParticipants] : [];
+        }
+
+        $isCs = $user && $user->role === 'CS';
+
+        if (!$isCs && !empty($rawParticipants)) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'participant_ids' => 'Fitur kolaborasi kunjungan hanya tersedia untuk pengguna dengan role CS.',
+            ]);
+        }
+
+        $validParticipantIds = [];
+        if ($isCs && !empty($rawParticipants)) {
+            $participantIds = array_values(array_unique(array_filter(array_map('intval', $rawParticipants))));
+
+            if (in_array($user->id, $participantIds, true)) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'participant_ids' => 'Anda tidak dapat menambahkan diri sendiri sebagai anggota kolaborasi.',
+                ]);
+            }
+
+            $validCsUsers = \App\Models\User::whereIn('id', $participantIds)
+                ->where('role', 'CS')
+                ->pluck('id')
+                ->toArray();
+
+            if (count($validCsUsers) !== count($participantIds)) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'participant_ids' => 'Setiap anggota kolaborasi yang dipilih harus memiliki role CS.',
+                ]);
+            }
+
+            $validParticipantIds = $validCsUsers;
+        }
 
         // Resolve nama_institusi from manual input, prospek, or sekolah
         if ($request->filled('sekolah_manual')) {
@@ -2831,6 +2943,10 @@ class CrmController extends Controller
             'potensi_csr'           => $request->potensi_csr,
         ]);
 
+        if ($isCs && !empty($validParticipantIds)) {
+            $kunjungan->participants()->sync($validParticipantIds);
+        }
+
         if ($request->filled('prospek_id')) {
             $prospek = \App\Models\Prospek::find($request->prospek_id);
             if ($prospek) {
@@ -2856,6 +2972,50 @@ class CrmController extends Controller
     public function kunjunganUpdate(Request $request, \App\Models\Kunjungan $kunjungan)
     {
         \Illuminate\Support\Facades\Gate::authorize('update', $kunjungan);
+
+        $user = auth()->user();
+        $isCs = $user && $user->role === 'CS';
+
+        if ($request->has('participant_ids') || $request->has('cs_participants')) {
+            $rawParticipants = $request->input('participant_ids', $request->input('cs_participants', []));
+            if (!is_array($rawParticipants)) {
+                $rawParticipants = !empty($rawParticipants) ? [$rawParticipants] : [];
+            }
+
+            if (!$isCs && !empty($rawParticipants)) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'participant_ids' => 'Fitur kolaborasi kunjungan hanya tersedia untuk pengguna dengan role CS.',
+                ]);
+            }
+
+            $validParticipantIds = [];
+            if ($isCs && !empty($rawParticipants)) {
+                $participantIds = array_values(array_unique(array_filter(array_map('intval', $rawParticipants))));
+
+                if (in_array((int)$kunjungan->sales_id, $participantIds, true)) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'participant_ids' => 'Pembuat laporan tidak dapat ditambahkan sebagai anggota kolaborasi.',
+                    ]);
+                }
+
+                $validCsUsers = \App\Models\User::whereIn('id', $participantIds)
+                    ->where('role', 'CS')
+                    ->pluck('id')
+                    ->toArray();
+
+                if (count($validCsUsers) !== count($participantIds)) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'participant_ids' => 'Setiap anggota kolaborasi yang dipilih harus memiliki role CS.',
+                    ]);
+                }
+
+                $validParticipantIds = $validCsUsers;
+            }
+
+            if ($isCs) {
+                $kunjungan->participants()->sync($validParticipantIds);
+            }
+        }
 
         if ($request->filled('pic_whatsapp')) {
             $request->merge(['pic_whatsapp' => \App\Support\WhatsAppHelper::prepareForValidation($request->pic_whatsapp)]);
@@ -3177,6 +3337,11 @@ class CrmController extends Controller
 
     public function transaksiStore(Request $request, int $id)
     {
+        $role = strtolower(auth()->user()->role ?? '');
+        if (in_array($role, ['sales', 'cs'])) {
+            abort(403, 'Role ' . auth()->user()->role . ' tidak memiliki izin untuk menginput transaksi secara manual.');
+        }
+
         $prospek = Prospek::findOrFail($id);
         $this->authorize('transaction', $prospek);
 
