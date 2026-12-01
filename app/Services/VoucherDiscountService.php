@@ -293,7 +293,9 @@ class VoucherDiscountService
             throw new InvalidArgumentException('Silakan masukkan kode voucher terlebih dahulu.');
         }
 
-        return DB::transaction(function () use ($prospek, $normalizedCode, $selectedItems, $uktPeriod) {
+        $cancelledOrderIds = [];
+
+        $usage = DB::transaction(function () use ($prospek, $normalizedCode, $selectedItems, $uktPeriod, &$cancelledOrderIds) {
             $lockedProspek = Prospek::with(['prodi', 'transaksis'])
                 ->where('id', $prospek->id)
                 ->lockForUpdate()
@@ -361,9 +363,26 @@ class VoucherDiscountService
             }
 
             // Batalkan voucher lain yang hanya berstatus 'applied' (belum terbayar) agar tidak menumpuk
-            VoucherUsage::where('prospek_id', $lockedProspek->id)
+            // Sekaligus batalkan transaksi pending yang terhubung agar nominal diskon lama tidak dapat dibayar lagi
+            $oldAppliedUsages = VoucherUsage::with('transaksi')
+                ->where('prospek_id', $lockedProspek->id)
                 ->where('status', VoucherUsage::STATUS_APPLIED)
-                ->update(['status' => VoucherUsage::STATUS_CANCELLED]);
+                ->lockForUpdate()
+                ->get();
+
+            foreach ($oldAppliedUsages as $oldUsage) {
+                if ($oldUsage->transaksi && $oldUsage->transaksi->payment_status === Transaksi::STATUS_PENDING) {
+                    $oldUsage->transaksi->update([
+                        'payment_status'   => Transaksi::STATUS_REJECTED,
+                        'rejected_at'      => now(),
+                        'rejection_reason' => 'Transaksi dibatalkan otomatis karena voucher diskon diganti.',
+                    ]);
+                    if (!empty($oldUsage->transaksi->order_id) && !empty($oldUsage->transaksi->snap_token)) {
+                        $cancelledOrderIds[] = $oldUsage->transaksi->order_id;
+                    }
+                }
+                $oldUsage->update(['status' => VoucherUsage::STATUS_CANCELLED]);
+            }
 
             // 5. Hitung nominal potongan tetap IDR dari total eligible
             $eligibleTotal = self::getEligiblePaymentTotal($lockedProspek, $uktPeriod);
@@ -391,6 +410,20 @@ class VoucherDiscountService
                 'status'                => VoucherUsage::STATUS_APPLIED,
             ]);
         });
+
+        // Coba batalkan juga transaksi lama di sisi Midtrans API agar VA/QRIS tidak dapat dibayar
+        if (!empty($cancelledOrderIds) && !app()->runningUnitTests()) {
+            MidtransService::configure();
+            foreach ($cancelledOrderIds as $orderId) {
+                try {
+                    \Midtrans\Transaction::cancel($orderId);
+                } catch (\Throwable $e) {
+                    \Illuminate\Support\Facades\Log::info("Midtrans cancel on voucher replacement skipped for {$orderId}: " . $e->getMessage());
+                }
+            }
+        }
+
+        return $usage;
     }
 
     /**
@@ -400,7 +433,9 @@ class VoucherDiscountService
      */
     public static function removeVoucher(Prospek $prospek): bool
     {
-        return DB::transaction(function () use ($prospek) {
+        $cancelledOrderIds = [];
+
+        $removed = DB::transaction(function () use ($prospek, &$cancelledOrderIds) {
             $used = VoucherUsage::where('prospek_id', $prospek->id)
                 ->where('status', VoucherUsage::STATUS_USED)
                 ->exists();
@@ -409,12 +444,44 @@ class VoucherDiscountService
                 throw new InvalidArgumentException('Voucher yang sudah digunakan pada transaksi lunas tidak dapat dibatalkan.');
             }
 
-            $updated = VoucherUsage::where('prospek_id', $prospek->id)
+            $appliedUsages = VoucherUsage::with('transaksi')
+                ->where('prospek_id', $prospek->id)
                 ->where('status', VoucherUsage::STATUS_APPLIED)
-                ->update(['status' => VoucherUsage::STATUS_CANCELLED]);
+                ->lockForUpdate()
+                ->get();
+
+            $updated = 0;
+            foreach ($appliedUsages as $usage) {
+                if ($usage->transaksi && $usage->transaksi->payment_status === Transaksi::STATUS_PENDING) {
+                    $usage->transaksi->update([
+                        'payment_status'   => Transaksi::STATUS_REJECTED,
+                        'rejected_at'      => now(),
+                        'rejection_reason' => 'Transaksi dibatalkan karena voucher diskon dilepas oleh pendaftar.',
+                    ]);
+                    if (!empty($usage->transaksi->order_id) && !empty($usage->transaksi->snap_token)) {
+                        $cancelledOrderIds[] = $usage->transaksi->order_id;
+                    }
+                }
+                $usage->update(['status' => VoucherUsage::STATUS_CANCELLED]);
+                $updated++;
+            }
 
             return $updated > 0;
         });
+
+        // Coba batalkan juga di sisi Midtrans API agar VA/QRIS pending dengan nominal diskon tidak dapat dibayar
+        if (!empty($cancelledOrderIds) && !app()->runningUnitTests()) {
+            MidtransService::configure();
+            foreach ($cancelledOrderIds as $orderId) {
+                try {
+                    \Midtrans\Transaction::cancel($orderId);
+                } catch (\Throwable $e) {
+                    \Illuminate\Support\Facades\Log::info("Midtrans cancel on voucher removal skipped for {$orderId}: " . $e->getMessage());
+                }
+            }
+        }
+
+        return $removed;
     }
 
     /**

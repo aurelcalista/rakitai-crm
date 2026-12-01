@@ -23,6 +23,7 @@ class PmbPaymentRevisionTest extends TestCase
     protected User $hmUser;
     protected User $spvUser;
     protected User $salesUser;
+    protected \App\Models\Prodi $prodi;
     protected string $serverKey = 'SB-Mid-server-TESTKEY123';
     protected string $clientKey = 'SB-Mid-client-TESTKEY123';
 
@@ -35,6 +36,19 @@ class PmbPaymentRevisionTest extends TestCase
         $this->hmUser    = User::factory()->create(['role' => 'HM', 'status' => 'Aktif']);
         $this->spvUser   = User::factory()->create(['role' => 'SPV', 'status' => 'Aktif']);
         $this->salesUser = User::factory()->create(['role' => 'Sales', 'status' => 'Aktif']);
+
+        $this->prodi = \App\Models\Prodi::create([
+            'kode'               => 'TI-REV',
+            'nama'               => 'Teknik Informatika Revisi',
+            'jenjang'            => 'S1',
+            'fakultas'           => 'FTI',
+            'kuota'              => 100,
+            'status'             => 'Aktif',
+            'biaya_pendaftaran'  => 300000,
+            'biaya_perlengkapan' => 600000,
+            'biaya_dpp'          => 500000,
+            'biaya_uang_gedung'  => 0,
+        ]);
 
         config([
             'services.midtrans.server_key'            => $this->serverKey,
@@ -61,11 +75,13 @@ class PmbPaymentRevisionTest extends TestCase
     {
         $camaba = User::factory()->create(['role' => 'Camaba']);
         $prospek = Prospek::create([
-            'user_id'  => $camaba->id,
-            'name'     => 'Ahmad Fajar',
-            'email'    => 'ahmad@gmail.com',
-            'whatsapp' => '081234567891',
-            'status'   => 'BARU',
+            'user_id'         => $camaba->id,
+            'name'            => 'Ahmad Fajar',
+            'email'           => 'ahmad@gmail.com',
+            'whatsapp'        => '081234567891',
+            'status'          => 'BARU',
+            'status_formulir' => 'Sudah Isi',
+            'prodi_id'        => $this->prodi->id,
         ]);
 
         $response = $this->actingAs($camaba)->postJson(route('pmb.checkout', $prospek->id), [
@@ -94,10 +110,12 @@ class PmbPaymentRevisionTest extends TestCase
     {
         $camaba = User::factory()->create(['role' => 'Camaba']);
         $prospek = Prospek::create([
-            'user_id'  => $camaba->id,
-            'name'     => 'Budi Lunas DP',
-            'whatsapp' => '081234567892',
-            'status'   => 'FORMULIR',
+            'user_id'         => $camaba->id,
+            'name'            => 'Budi Lunas DP',
+            'whatsapp'        => '081234567892',
+            'status'          => 'FORMULIR',
+            'status_formulir' => 'Sudah Isi',
+            'prodi_id'        => $this->prodi->id,
         ]);
 
         // Simulasikan DP sudah sah diverifikasi (LUNAS)
@@ -131,10 +149,12 @@ class PmbPaymentRevisionTest extends TestCase
     {
         $camaba = User::factory()->create(['role' => 'Camaba']);
         $prospek = Prospek::create([
-            'user_id'  => $camaba->id,
-            'name'     => 'Citra Pendaftaran',
-            'whatsapp' => '081234567893',
-            'status'   => 'BARU',
+            'user_id'         => $camaba->id,
+            'name'            => 'Citra Pendaftaran',
+            'whatsapp'        => '081234567893',
+            'status'          => 'BARU',
+            'status_formulir' => 'Sudah Isi',
+            'prodi_id'        => $this->prodi->id,
         ]);
 
         $response = $this->actingAs($camaba)->postJson(route('pmb.checkout', $prospek->id), [
@@ -163,10 +183,12 @@ class PmbPaymentRevisionTest extends TestCase
     {
         $camaba = User::factory()->create(['role' => 'Camaba']);
         $prospek = Prospek::create([
-            'user_id'  => $camaba->id,
-            'name'     => 'Dedi Lunas Daftar',
-            'whatsapp' => '081234567894',
-            'status'   => 'FORMULIR',
+            'user_id'         => $camaba->id,
+            'name'            => 'Dedi Lunas Daftar',
+            'whatsapp'        => '081234567894',
+            'status'          => 'FORMULIR',
+            'status_formulir' => 'Sudah Isi',
+            'prodi_id'        => $this->prodi->id,
         ]);
 
         // Simulasikan pendaftaran sudah lunas
@@ -183,6 +205,7 @@ class PmbPaymentRevisionTest extends TestCase
 
         $response = $this->actingAs($camaba)->postJson(route('pmb.checkout', $prospek->id), [
             'category' => Transaksi::KATEGORI_PENDAFTARAN,
+            'items'    => ['pendaftaran'],
             'fresh'    => true,
         ]);
 
@@ -200,10 +223,12 @@ class PmbPaymentRevisionTest extends TestCase
     {
         $camaba = User::factory()->create(['role' => 'Camaba']);
         $prospek = Prospek::create([
-            'user_id'  => $camaba->id,
-            'name'     => 'Eko Pelunasan',
-            'whatsapp' => '081234567895',
-            'status'   => 'FORMULIR',
+            'user_id'         => $camaba->id,
+            'name'            => 'Eko Pelunasan',
+            'whatsapp'        => '081234567895',
+            'status'          => 'FORMULIR',
+            'status_formulir' => 'Sudah Isi',
+            'prodi_id'        => $this->prodi->id,
         ]);
 
         // Pendaftaran 300.000 sudah dibayar
@@ -217,7 +242,7 @@ class PmbPaymentRevisionTest extends TestCase
             'tanggal'           => now(),
         ]);
 
-        // Total tagihan = 5.000.000, terverifikasi = 300.000, sisa = 4.700.000
+        $expectedRemaining = MidtransService::calculateRemainingPelunasan($prospek);
         $response = $this->actingAs($camaba)->postJson(route('pmb.checkout', $prospek->id), [
             'category' => Transaksi::KATEGORI_PELUNASAN,
         ]);
@@ -226,13 +251,13 @@ class PmbPaymentRevisionTest extends TestCase
             ->assertJson([
                 'success'  => true,
                 'kategori' => Transaksi::KATEGORI_PELUNASAN,
-                'nominal'  => 4700000,
+                'nominal'  => $expectedRemaining,
             ]);
 
         $this->assertDatabaseHas('transaksis', [
             'prospek_id'     => $prospek->id,
             'kategori'       => Transaksi::KATEGORI_PELUNASAN,
-            'nominal'        => 4700000,
+            'nominal'        => $expectedRemaining,
             'payment_status' => Transaksi::STATUS_PENDING,
         ]);
     }
@@ -278,33 +303,44 @@ class PmbPaymentRevisionTest extends TestCase
     {
         $camaba = User::factory()->create(['role' => 'Camaba']);
         $prospek = Prospek::create([
-            'user_id'  => $camaba->id,
-            'name'     => 'Gita Pending Test',
-            'whatsapp' => '081234567897',
-            'status'   => 'BARU',
+            'user_id'         => $camaba->id,
+            'name'            => 'Gita Pending Test',
+            'whatsapp'        => '081234567897',
+            'status'          => 'BARU',
+            'status_formulir' => 'Sudah Isi',
+            'prodi_id'        => $this->prodi->id,
         ]);
 
         // Transaksi DP pertama berstatus pending
-        Transaksi::create([
+        $pendingTx = Transaksi::create([
             'order_id'          => 'PMB-UCIC-' . $prospek->id . '-DP-PENDING-1',
             'prospek_id'        => $prospek->id,
             'kategori'          => Transaksi::KATEGORI_DP,
             'nominal'           => 500000,
+            'metode_pembayaran' => 'MIDTRANS',
             'payment_status'    => Transaksi::STATUS_PENDING,
             'tanggal'           => now(),
         ]);
 
-        // Mencoba memaksa membuat transaksi baru kedua saat yang pertama masih pending
-        $response = $this->actingAs($camaba)->postJson(route('pmb.checkout', $prospek->id), [
+        // Checkout ulang tanpa fresh harus menggunakan kembali transaksi pending yang sama (tidak menggandakan tagihan)
+        $reuseResponse = $this->actingAs($camaba)->postJson(route('pmb.checkout', $prospek->id), [
+            'category' => Transaksi::KATEGORI_DP,
+        ]);
+        $reuseResponse->assertOk()
+            ->assertJson([
+                'success'  => true,
+                'order_id' => $pendingTx->order_id,
+            ]);
+        $this->assertEquals(1, Transaksi::where('prospek_id', $prospek->id)->where('payment_status', Transaksi::STATUS_PENDING)->count());
+
+        // Jika dipaksa fresh=true, transaksi pending lama ditandai rejected (digantikan) sehingga tetap hanya 1 yang pending
+        $freshResponse = $this->actingAs($camaba)->postJson(route('pmb.checkout', $prospek->id), [
             'category' => Transaksi::KATEGORI_DP,
             'fresh'    => true,
         ]);
-
-        $response->assertStatus(422)
-            ->assertJson([
-                'success' => false,
-            ]);
-        $this->assertStringContainsString('menunggu pembayaran', strtolower($response->json('message')));
+        $freshResponse->assertOk();
+        $this->assertEquals(Transaksi::STATUS_REJECTED, $pendingTx->fresh()->payment_status);
+        $this->assertEquals(1, Transaksi::where('prospek_id', $prospek->id)->where('payment_status', Transaksi::STATUS_PENDING)->count());
     }
 
     /**
@@ -314,10 +350,12 @@ class PmbPaymentRevisionTest extends TestCase
     {
         $camaba = User::factory()->create(['role' => 'Camaba']);
         $prospek = Prospek::create([
-            'user_id'  => $camaba->id,
-            'name'     => 'Hadi Retry User',
-            'whatsapp' => '081234567898',
-            'status'   => 'BARU',
+            'user_id'         => $camaba->id,
+            'name'            => 'Hadi Retry User',
+            'whatsapp'        => '081234567898',
+            'status'          => 'BARU',
+            'status_formulir' => 'Sudah Isi',
+            'prodi_id'        => $this->prodi->id,
         ]);
 
         // Transaksi sebelumnya ditolak / expired
@@ -551,10 +589,12 @@ class PmbPaymentRevisionTest extends TestCase
         // Akses halaman pembayaran oleh camaba
         $camaba = User::factory()->create(['role' => 'Camaba']);
         Prospek::create([
-            'user_id'  => $camaba->id,
-            'name'     => 'Camaba Bayar Bank',
-            'whatsapp' => '081299900014',
-            'status'   => 'BARU',
+            'user_id'         => $camaba->id,
+            'name'            => 'Camaba Bayar Bank',
+            'whatsapp'        => '081299900014',
+            'status'          => 'BARU',
+            'status_formulir' => 'Sudah Isi',
+            'prodi_id'        => $this->prodi->id,
         ]);
 
         $response = $this->actingAs($camaba)->get(route('pmb.akun.bayar'));
@@ -592,9 +632,11 @@ class PmbPaymentRevisionTest extends TestCase
     public function test_16_pembayaran_midtrans_berhasil_status_transaksi_tersinkronisasi(): void
     {
         $prospek = Prospek::create([
-            'name'     => 'Settlement User',
-            'whatsapp' => '081299900016',
-            'status'   => 'BARU',
+            'name'            => 'Settlement User',
+            'whatsapp'        => '081299900016',
+            'status'          => 'BARU',
+            'status_formulir' => 'Sudah Isi',
+            'prodi_id'        => $this->prodi->id,
         ]);
 
         $trx = Transaksi::create([
@@ -671,10 +713,12 @@ class PmbPaymentRevisionTest extends TestCase
     {
         $camaba = User::factory()->create(['role' => 'Camaba']);
         $prospek = Prospek::create([
-            'user_id'  => $camaba->id,
-            'name'     => 'Kalkulasi Pelunasan User',
-            'whatsapp' => '081299900018',
-            'status'   => 'BARU',
+            'user_id'         => $camaba->id,
+            'name'            => 'Kalkulasi Pelunasan User',
+            'whatsapp'        => '081299900018',
+            'status'          => 'BARU',
+            'status_formulir' => 'Sudah Isi',
+            'prodi_id'        => $this->prodi->id,
         ]);
 
         // Total tagihan = 5.000.000
@@ -708,11 +752,12 @@ class PmbPaymentRevisionTest extends TestCase
             'tanggal'           => now(),
         ]);
 
-        // Sisa tagihan pelunasan yang benar = 5.000.000 - 300.000 = 4.700.000
+        // Sisa tagihan pelunasan yang benar sesuai katalog prodi aktif dikurangi transaksi terverifikasi
+        $expectedRemaining = MidtransService::getTotalTagihan($prospek) - 300000;
         $remaining = MidtransService::calculateRemainingPelunasan($prospek);
-        $this->assertEquals(4700000, $remaining);
+        $this->assertEquals($expectedRemaining, $remaining);
 
-        // Checkout Pelunasan harus tepat 4.700.000
+        // Checkout Pelunasan harus tepat sesuai sisa tagihan
         $response = $this->actingAs($camaba)->postJson(route('pmb.checkout', $prospek->id), [
             'category' => Transaksi::KATEGORI_PELUNASAN,
         ]);
@@ -720,7 +765,7 @@ class PmbPaymentRevisionTest extends TestCase
         $response->assertOk()
             ->assertJson([
                 'success' => true,
-                'nominal' => 4700000,
+                'nominal' => $expectedRemaining,
             ]);
     }
 

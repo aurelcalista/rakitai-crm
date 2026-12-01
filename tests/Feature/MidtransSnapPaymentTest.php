@@ -15,6 +15,7 @@ class MidtransSnapPaymentTest extends TestCase
 
     protected User $adminUser;
     protected User $csUser;
+    protected \App\Models\Prodi $prodi;
     protected string $serverKey = 'SB-Mid-server-TESTKEY123';
     protected string $clientKey = 'SB-Mid-client-TESTKEY123';
 
@@ -25,10 +26,23 @@ class MidtransSnapPaymentTest extends TestCase
         $this->adminUser = User::factory()->create(['role' => 'Admin']);
         $this->csUser = User::factory()->create(['role' => 'CS']);
 
+        $this->prodi = \App\Models\Prodi::create([
+            'kode'               => 'TI-SNAP',
+            'nama'               => 'Teknik Informatika Snap',
+            'jenjang'            => 'S1',
+            'fakultas'           => 'FTI',
+            'kuota'              => 100,
+            'status'             => 'Aktif',
+            'biaya_pendaftaran'  => 300000,
+            'biaya_perlengkapan' => 600000,
+            'biaya_dpp'          => 500000,
+            'biaya_uang_gedung'  => 0,
+        ]);
+
         config([
-            'services.midtrans.server_key'    => $this->serverKey,
-            'services.midtrans.client_key'    => $this->clientKey,
-            'services.midtrans.is_production' => false,
+            'services.midtrans.server_key'        => $this->serverKey,
+            'services.midtrans.client_key'        => $this->clientKey,
+            'services.midtrans.is_production'     => false,
             'services.midtrans.biaya_pendaftaran' => 300000,
         ]);
     }
@@ -136,10 +150,12 @@ class MidtransSnapPaymentTest extends TestCase
         $this->actingAs($this->adminUser);
 
         $prospek = Prospek::create([
-            'name'     => 'Mahasiswa Lunas',
-            'whatsapp' => '081233334444',
-            'status'   => 'FORMULIR',
-            'stage_number' => 5,
+            'name'            => 'Mahasiswa Lunas',
+            'whatsapp'        => '081233334444',
+            'status'          => 'FORMULIR',
+            'status_formulir' => 'Sudah Isi',
+            'prodi_id'        => $this->prodi->id,
+            'stage_number'    => 5,
         ]);
 
         Transaksi::create([
@@ -147,14 +163,17 @@ class MidtransSnapPaymentTest extends TestCase
             'prospek_id'        => $prospek->id,
             'nominal'           => 300000,
             'jenis'             => 'Beli Formulir',
-            'kategori'          => Transaksi::KATEGORI_DP_DAFTAR,
+            'kategori'          => Transaksi::KATEGORI_PENDAFTARAN,
+            'selected_items'    => ['pendaftaran'],
             'metode_pembayaran' => 'MIDTRANS',
             'payment_status'    => Transaksi::STATUS_VERIFIED,
             'tanggal'           => now(),
             'verified_at'       => now(),
         ]);
 
-        $response = $this->postJson(route('pmb.checkout', $prospek->id));
+        $response = $this->postJson(route('pmb.checkout', $prospek->id), [
+            'items' => ['pendaftaran'],
+        ]);
 
         $response->assertStatus(422)
             ->assertJson([
@@ -165,11 +184,12 @@ class MidtransSnapPaymentTest extends TestCase
     public function test_webhook_settlement_marks_transaction_verified_and_updates_prospek_stage()
     {
         $prospek = Prospek::create([
-            'name'         => 'Rina Wati',
-            'email'        => 'rina@gmail.com',
-            'whatsapp'     => '085512345678',
-            'status'       => 'BARU',
-            'stage_number' => 1,
+            'name'            => 'Rina Wati',
+            'email'           => 'rina@gmail.com',
+            'whatsapp'        => '085512345678',
+            'status'          => 'BARU',
+            'status_formulir' => 'Sudah Isi',
+            'stage_number'    => 1,
         ]);
 
         $trx = Transaksi::create([
@@ -213,7 +233,7 @@ class MidtransSnapPaymentTest extends TestCase
 
         $this->assertDatabaseHas('prospek_timelines', [
             'prospek_id' => $prospek->id,
-            'title'      => 'Pembayaran PMB Online Sukses (Midtrans)',
+            'title'      => 'Pembayaran Komponen Terkonfirmasi (Midtrans)',
         ]);
     }
 
@@ -406,10 +426,11 @@ class MidtransSnapPaymentTest extends TestCase
         $this->assertArrayHasKey('unfinish', $payload['callbacks']);
         $this->assertArrayHasKey('error', $payload['callbacks']);
 
-        // Default callback URL harus persis http://127.0.0.1:8000/pmb/akun/bayar
-        $this->assertEquals('http://127.0.0.1:8000/pmb/akun/bayar', $payload['callbacks']['finish']);
-        $this->assertEquals('http://127.0.0.1:8000/pmb/akun/bayar', $payload['callbacks']['unfinish']);
-        $this->assertEquals('http://127.0.0.1:8000/pmb/akun/bayar', $payload['callbacks']['error']);
+        // Default callback URL harus mengarah ke URL resmi aplikasi pmb/akun/bayar
+        $expectedUrl = url('/pmb/akun/bayar');
+        $this->assertEquals($expectedUrl, $payload['callbacks']['finish']);
+        $this->assertEquals($expectedUrl, $payload['callbacks']['unfinish']);
+        $this->assertEquals($expectedUrl, $payload['callbacks']['error']);
 
         // Pastikan tidak ada penggunaan placeholder domain (example.com/example.org/example.net)
         foreach ($payload['callbacks'] as $type => $url) {
@@ -418,30 +439,32 @@ class MidtransSnapPaymentTest extends TestCase
             $this->assertStringNotContainsString('example.net', $url, "Callback {$type} must not contain example.net");
         }
 
-        // Jika konfigurasi tidak sengaja diset ke example.com, sistem harus menolak dan tetap fallback ke 127.0.0.1
+        // Jika konfigurasi tidak sengaja diset ke example.com, sistem harus menolak dan tetap fallback ke URL resmi aplikasi
         config([
             'services.midtrans.finish_redirect_url' => 'https://example.com/finish',
         ]);
         $fallbackPayload = $service->buildSnapPayload($trx);
-        $this->assertEquals('http://127.0.0.1:8000/pmb/akun/bayar', $fallbackPayload['callbacks']['finish']);
+        $this->assertEquals($expectedUrl, $fallbackPayload['callbacks']['finish']);
 
         // Uji override valid via config services.php
         config([
-            'services.midtrans.finish_redirect_url' => 'http://127.0.0.1:8000/pmb/akun/bayar?custom=finish',
+            'services.midtrans.finish_redirect_url' => 'https://pmb.ucic.ac.id/pmb/akun/bayar?custom=finish',
         ]);
 
         $customPayload = $service->buildSnapPayload($trx);
-        $this->assertEquals('http://127.0.0.1:8000/pmb/akun/bayar?custom=finish', $customPayload['callbacks']['finish']);
+        $this->assertEquals('https://pmb.ucic.ac.id/pmb/akun/bayar?custom=finish', $customPayload['callbacks']['finish']);
     }
 
     public function test_browser_redirect_with_settlement_query_params_does_not_falsely_verify_payment()
     {
         $camaba = User::factory()->create(['role' => 'Camaba']);
         $prospek = Prospek::create([
-            'user_id'  => $camaba->id,
-            'name'     => 'Browser Redirect Test User',
-            'whatsapp' => '081211112222',
-            'status'   => 'BARU',
+            'user_id'         => $camaba->id,
+            'name'            => 'Browser Redirect Test User',
+            'whatsapp'        => '081211112222',
+            'status'          => 'BARU',
+            'status_formulir' => 'Sudah Isi',
+            'prodi_id'        => $this->prodi->id,
         ]);
 
         $trx = Transaksi::create([
@@ -527,10 +550,25 @@ class MidtransSnapPaymentTest extends TestCase
     {
         $camaba = User::factory()->create(['role' => 'Camaba']);
         $prospek = Prospek::create([
-            'user_id'  => $camaba->id,
-            'name'     => 'DPP Only User',
-            'whatsapp' => '081233445566',
-            'status'   => 'BARU',
+            'user_id'         => $camaba->id,
+            'name'            => 'DPP Only User',
+            'whatsapp'        => '081233445566',
+            'status'          => 'BARU',
+            'status_formulir' => 'Sudah Isi',
+            'prodi_id'        => $this->prodi->id,
+        ]);
+
+        // Biaya Pendaftaran & Perlengkapan sudah lunas terverifikasi
+        Transaksi::create([
+            'order_id'          => 'PMB-PAID-STAGE1',
+            'prospek_id'        => $prospek->id,
+            'nominal'           => 900000,
+            'kategori'          => Transaksi::KATEGORI_PENDAFTARAN,
+            'selected_items'    => ['pendaftaran', 'perlengkapan'],
+            'metode_pembayaran' => 'MIDTRANS',
+            'payment_status'    => Transaksi::STATUS_VERIFIED,
+            'tanggal'           => now(),
+            'verified_at'       => now(),
         ]);
 
         $response = $this->actingAs($camaba)->postJson(route('pmb.checkout', $prospek->id), [
@@ -567,10 +605,12 @@ class MidtransSnapPaymentTest extends TestCase
     {
         $camaba = User::factory()->create(['role' => 'Camaba']);
         $prospek = Prospek::create([
-            'user_id'  => $camaba->id,
-            'name'     => 'Pendaftaran Only User',
-            'whatsapp' => '081244556677',
-            'status'   => 'BARU',
+            'user_id'         => $camaba->id,
+            'name'            => 'Pendaftaran Only User',
+            'whatsapp'        => '081244556677',
+            'status'          => 'BARU',
+            'status_formulir' => 'Sudah Isi',
+            'prodi_id'        => $this->prodi->id,
         ]);
 
         $response = $this->actingAs($camaba)->postJson(route('pmb.checkout', $prospek->id), [
@@ -603,10 +643,25 @@ class MidtransSnapPaymentTest extends TestCase
     {
         $camaba = User::factory()->create(['role' => 'Camaba']);
         $prospek = Prospek::create([
-            'user_id'  => $camaba->id,
-            'name'     => 'Pendaftaran Dan DPP User',
-            'whatsapp' => '081255667788',
-            'status'   => 'BARU',
+            'user_id'         => $camaba->id,
+            'name'            => 'Pendaftaran Dan DPP User',
+            'whatsapp'        => '081255667788',
+            'status'          => 'BARU',
+            'status_formulir' => 'Sudah Isi',
+            'prodi_id'        => $this->prodi->id,
+        ]);
+
+        // Biaya Perlengkapan sudah lunas sehingga DPP terbuka bersama Pendaftaran
+        Transaksi::create([
+            'order_id'          => 'PMB-PAID-PERLENGKAPAN',
+            'prospek_id'        => $prospek->id,
+            'nominal'           => 600000,
+            'kategori'          => Transaksi::KATEGORI_PENDAFTARAN,
+            'selected_items'    => ['perlengkapan'],
+            'metode_pembayaran' => 'MIDTRANS',
+            'payment_status'    => Transaksi::STATUS_VERIFIED,
+            'tanggal'           => now(),
+            'verified_at'       => now(),
         ]);
 
         $response = $this->actingAs($camaba)->postJson(route('pmb.checkout', $prospek->id), [
@@ -640,10 +695,12 @@ class MidtransSnapPaymentTest extends TestCase
     {
         $camaba = User::factory()->create(['role' => 'Camaba']);
         $prospek = Prospek::create([
-            'user_id'  => $camaba->id,
-            'name'     => 'No Fee User',
-            'whatsapp' => '081266778899',
-            'status'   => 'BARU',
+            'user_id'         => $camaba->id,
+            'name'            => 'No Fee User',
+            'whatsapp'        => '081266778899',
+            'status'          => 'BARU',
+            'status_formulir' => 'Sudah Isi',
+            'prodi_id'        => $this->prodi->id,
         ]);
 
         // Kirim array kosong
@@ -680,10 +737,12 @@ class MidtransSnapPaymentTest extends TestCase
     {
         $camaba = User::factory()->create(['role' => 'Camaba']);
         $prospek = Prospek::create([
-            'user_id'  => $camaba->id,
-            'name'     => 'Hacker User',
-            'whatsapp' => '081277889900',
-            'status'   => 'BARU',
+            'user_id'         => $camaba->id,
+            'name'            => 'Hacker User',
+            'whatsapp'        => '081277889900',
+            'status'          => 'BARU',
+            'status_formulir' => 'Sudah Isi',
+            'prodi_id'        => $this->prodi->id,
         ]);
 
         // Client mencoba mengirim nominal palsu Rp 1.000 untuk pendaftaran
@@ -713,13 +772,16 @@ class MidtransSnapPaymentTest extends TestCase
     {
         $camaba = User::factory()->create(['role' => 'Camaba']);
         $prospek = Prospek::create([
-            'user_id'  => $camaba->id,
-            'name'     => 'View Render User',
-            'whatsapp' => '081288990011',
-            'status'   => 'BARU',
+            'user_id'         => $camaba->id,
+            'name'            => 'View Render User',
+            'whatsapp'        => '081288990011',
+            'status'          => 'BARU',
+            'status_formulir' => 'Sudah Isi',
+            'prodi_id'        => $this->prodi->id,
         ]);
 
         $response = $this->actingAs($camaba)->get(route('pmb.akun.bayar'));
+        $response->assertOk();
         $response->assertOk();
 
         // Verifikasi teks rincian biaya resmi UCIC

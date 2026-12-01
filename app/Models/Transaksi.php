@@ -85,6 +85,7 @@ class Transaksi extends Model
         'kategori',
         'nominal',
         'detail_pembayaran',
+        'selected_items',
         'tanggal',
         'transaction_time',
         'notes',
@@ -144,6 +145,7 @@ class Transaksi extends Model
     }
 
     protected $casts = [
+        'selected_items'   => 'array',
         'tanggal'          => 'datetime',
         'transaction_time' => 'datetime',
         'verified_at'      => 'datetime',

@@ -648,24 +648,27 @@ class PmbVoucherSystemUpdateTest extends TestCase
     }
 
     /**
-     * Extra verification: Sequential restriction removed; user can select any combination without lock
-     * and max 2 payment transactions are allowed.
+     * Verifikasi aturan pembayaran PMB terbaru:
+     * - Sequential Gate divalidasi di backend (Pendaftaran & Perlengkapan terlebih dahulu).
+     * - Batas maksimal dua transaksi DIHAPUS sehingga Camaba dapat membayar transaksi ke-3 untuk melunasi UKT.
      */
     public function test_sequential_restriction_removed_and_max_two_transactions_enforced(): void
     {
         [$user, $prospek] = $this->createCamaba('User Free Selection');
 
-        // All 5 components are unlocked initially without requiring prior payment
+        // Tahap awal: Pendaftaran terbuka, Perlengkapan terbuka jika dipilih bersamaan atau Pendaftaran lunas
         $gate = MidtransService::getSequentialGateState($prospek);
         $this->assertTrue($gate['unlocked']['pendaftaran']);
-        $this->assertTrue($gate['unlocked']['perlengkapan']);
-        $this->assertTrue($gate['unlocked']['dpp']);
-        $this->assertTrue($gate['unlocked']['uang_gedung']);
-        $this->assertTrue($gate['unlocked']['ukt']);
+        $this->assertFalse($gate['unlocked']['perlengkapan']);
 
-        // First transaction (e.g. paying Pendaftaran & DPP directly)
+        // Jika dipilih bersamaan, keduanya terbuka
+        $gateBoth = MidtransService::getSequentialGateState($prospek, null, ['pendaftaran', 'perlengkapan']);
+        $this->assertTrue($gateBoth['unlocked']['pendaftaran']);
+        $this->assertTrue($gateBoth['unlocked']['perlengkapan']);
+
+        // Transaksi 1: Membayar Pendaftaran & Perlengkapan
         $tx1Res = $this->actingAs($user)->postJson(route('pmb.checkout', $prospek->id), [
-            'items'          => ['pendaftaran', 'dpp'],
+            'items'          => ['pendaftaran', 'perlengkapan'],
             'payment_method' => 'online',
         ]);
         $tx1Res->assertOk();
@@ -673,9 +676,9 @@ class PmbVoucherSystemUpdateTest extends TestCase
         $tx1 = Transaksi::where('order_id', $tx1Res->json('order_id'))->firstOrFail();
         $tx1->update(['payment_status' => Transaksi::STATUS_VERIFIED]);
 
-        // Second transaction (paying Perlengkapan, Uang Gedung)
+        // Transaksi 2: Membayar DPP & Uang Gedung
         $tx2Res = $this->actingAs($user)->postJson(route('pmb.checkout', $prospek->id), [
-            'items'          => ['perlengkapan', 'uang_gedung'],
+            'items'          => ['dpp', 'uang_gedung'],
             'payment_method' => 'online',
         ]);
         $tx2Res->assertOk();
@@ -683,14 +686,14 @@ class PmbVoucherSystemUpdateTest extends TestCase
         $tx2 = Transaksi::where('order_id', $tx2Res->json('order_id'))->firstOrFail();
         $tx2->update(['payment_status' => Transaksi::STATUS_VERIFIED]);
 
-        // Attempting a 3rd transaction for remaining unpaid component (UKT) should be rejected (max 2 payment transactions limit)
+        // Transaksi 3: Pembayaran komponen tersisa (UKT) sekarang DIIZINKAN (batas 2 transaksi telah dihapus)
         $tx3Res = $this->actingAs($user)->postJson(route('pmb.checkout', $prospek->id), [
             'items'          => ['ukt'],
             'ukt_period'     => '6_bulan',
             'payment_method' => 'online',
         ]);
-        $res3 = $tx3Res->json();
-        $tx3Res->assertStatus(422);
-        $this->assertStringContainsString('maksimal 2 kali transaksi', $tx3Res->json('message'));
+        $tx3Res->assertOk();
+        $this->assertTrue($tx3Res->json('success'));
+        $this->assertNotEmpty($tx3Res->json('order_id'));
     }
 }

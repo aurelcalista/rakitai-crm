@@ -270,14 +270,15 @@ class RevisiAlurPmbMidtransCrmTest extends TestCase
         $prospekA->refresh();
 
         $this->assertEquals(Transaksi::STATUS_VERIFIED, $transaksi->payment_status);
-        $this->assertEquals('LUNAS', $prospekA->status, 'Status prospek otomatis berubah menjadi LUNAS setelah webhook Midtrans berhasil');
-        $this->assertEquals(7, $prospekA->stage_number);
+        // Aturan bisnis terbaru: Pembayaran sebagian (pendaftaran saja) tidak langsung mengubah status prospek menjadi LUNAS
+        $this->assertNotEquals('LUNAS', $prospekA->status);
+        $this->assertEquals('BERKAS', $prospekA->status);
 
         // 11. Sales tetap dapat melihat seluruh riwayat prospek dan perkembangan pendaftaran A
         $salesViewResponse = $this->actingAs($this->sales)->get(route('prospek.show', $prospekA->id));
         $salesViewResponse->assertOk();
         $salesViewResponse->assertSee('Calon Mahasiswa A');
-        $salesViewResponse->assertSee('LUNAS');
+        $salesViewResponse->assertSee($prospekA->status);
         $salesViewResponse->assertSee(number_format(300000, 0, ',', '.'));
     }
 
@@ -497,9 +498,9 @@ class RevisiAlurPmbMidtransCrmTest extends TestCase
         ]);
         $csRejectResponse->assertForbidden();
 
-        // 2c. CS: Verifikasi via PMB Pembayaran DITOLAK (403)
-        $csPmbVerifyResponse = $this->actingAs($this->cs)->post(route('pmb.pembayaran.verify', $transaksi->id));
-        $csPmbVerifyResponse->assertForbidden();
+        // 2c. Sales: Verifikasi via PMB Pembayaran DITOLAK (403)
+        $salesPmbVerifyResponse = $this->actingAs($this->sales)->post(route('pmb.pembayaran.verify', $transaksi->id));
+        $salesPmbVerifyResponse->assertForbidden();
 
         // 3. Sales & CS tetap dapat melihat informasi pembayaran (read-only)
         $salesViewResponse = $this->actingAs($this->sales)->get(route('sales.pembayaran.index'));

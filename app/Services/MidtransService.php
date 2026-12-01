@@ -283,7 +283,7 @@ class MidtransService
      *     lock_reasons: array<string, ?string>
      * }
      */
-    public static function getSequentialGateState(?Prospek $prospek = null, ?string $uktPeriod = null): array
+    public static function getSequentialGateState(?Prospek $prospek = null, ?string $uktPeriod = null, array $currentlySelected = []): array
     {
         $catalog = self::getBiayaCatalog($prospek, $uktPeriod);
         $paid = self::resolvePaidItems($prospek);
@@ -293,26 +293,26 @@ class MidtransService
         $priceDpp          = (int) ($catalog['dpp']['base_price'] ?? $catalog['dpp']['price'] ?? 0);
         $priceUangGedung   = (int) ($catalog['uang_gedung']['price'] ?? 0);
 
-        $donePendaftaran  = !empty($paid['pendaftaran']) || $pricePendaftaran <= 0;
-        $donePerlengkapan = !empty($paid['perlengkapan']) || $pricePerlengkapan <= 0;
+        $donePendaftaran  = !empty($paid['pendaftaran']) || $pricePendaftaran <= 0 || in_array('pendaftaran', $currentlySelected, true);
+        $donePerlengkapan = $donePendaftaran && (!empty($paid['perlengkapan']) || $pricePerlengkapan <= 0 || in_array('perlengkapan', $currentlySelected, true));
         $doneStage1       = $donePendaftaran && $donePerlengkapan;
-        $doneDpp          = $doneStage1 && (!empty($paid['dpp']) || $priceDpp <= 0);
-        $doneUangGedung   = $doneDpp && (!empty($paid['uang_gedung']) || $priceUangGedung <= 0);
+        $doneDpp          = $doneStage1 && (!empty($paid['dpp']) || $priceDpp <= 0 || in_array('dpp', $currentlySelected, true));
+        $doneUangGedung   = $doneDpp && (!empty($paid['uang_gedung']) || $priceUangGedung <= 0 || in_array('uang_gedung', $currentlySelected, true));
 
         $unlocked = [
             'pendaftaran'  => true,
-            'perlengkapan' => true,
-            'dpp'          => true,
-            'uang_gedung'  => true,
-            'ukt'          => true,
+            'perlengkapan' => $donePendaftaran,
+            'dpp'          => $doneStage1,
+            'uang_gedung'  => $doneDpp,
+            'ukt'          => $doneUangGedung,
         ];
 
         $lockReasons = [
             'pendaftaran'  => null,
-            'perlengkapan' => null,
-            'dpp'          => null,
-            'uang_gedung'  => null,
-            'ukt'          => null,
+            'perlengkapan' => $unlocked['perlengkapan'] ? null : 'Harap selesaikan atau pilih Biaya Pendaftaran terlebih dahulu sebelum membayar Biaya Perlengkapan.',
+            'dpp'          => $unlocked['dpp'] ? null : 'Harap selesaikan atau pilih Biaya Pendaftaran & Perlengkapan terlebih dahulu sebelum membayar DPP.',
+            'uang_gedung'  => $unlocked['uang_gedung'] ? null : 'Harap selesaikan atau pilih DPP terlebih dahulu sebelum membayar Uang Gedung.',
+            'ukt'          => $unlocked['ukt'] ? null : 'Harap selesaikan atau pilih komponen sebelumnya terlebih dahulu sebelum membayar UKT.',
         ];
 
         return [
@@ -325,11 +325,24 @@ class MidtransService
 
     /**
      * Tentukan item awal yang tercentang dari transaksi yang tersimpan.
+     * Prioritas: baca identitas komponen dari kolom JSON `selected_items`.
+     * Fallback kompatibilitas hanya untuk transaksi historis lama yang belum memiliki `selected_items`.
      *
      * @return array<string, bool>
      */
     public static function resolveInitialItems(Transaksi $transaksi): array
     {
+        if (is_array($transaksi->selected_items) && !empty($transaksi->selected_items)) {
+            $keys = $transaksi->selected_items;
+            return [
+                'perlengkapan' => in_array('perlengkapan', $keys, true),
+                'pendaftaran'  => in_array('pendaftaran', $keys, true),
+                'dpp'          => in_array('dpp', $keys, true),
+                'uang_gedung'  => in_array('uang_gedung', $keys, true),
+                'ukt'          => in_array('ukt', $keys, true),
+            ];
+        }
+
         $detail = (string) $transaksi->detail_pembayaran;
         $nominal = (int) round($transaksi->nominal);
 
@@ -435,8 +448,14 @@ class MidtransService
                 }
             }
 
-            if ($vt->jenis === 'UKT' || in_array($vt->kategori, Transaksi::getCategoryAliases(Transaksi::KATEGORI_PELUNASAN), true)) {
+            // Hanya tandai UKT lunas jika transaksi memang untuk UKT, atau kategori Pelunasan lama yang benar-benar menutup sisa tagihan
+            if ($vt->jenis === 'UKT' && empty($vt->selected_items)) {
                 $paid['ukt'] = true;
+            } elseif (empty($vt->selected_items) && in_array($vt->kategori, Transaksi::getCategoryAliases(Transaksi::KATEGORI_PELUNASAN), true)) {
+                $uktPrice = (int) ($catalog['ukt']['price'] ?? 0);
+                if ($uktPrice <= 0 || (int) round((float) $vt->nominal) >= $uktPrice || self::calculateRemainingPelunasan($prospek) <= 0) {
+                    $paid['ukt'] = true;
+                }
             }
 
             // Fallback untuk transaksi lama pendaftaran/beli formulir tanpa detail
@@ -455,6 +474,44 @@ class MidtransService
     }
 
     /**
+     * Periksa apakah seluruh kewajiban pembayaran PMB untuk prospek ini sudah benar-benar lunas.
+     */
+    public static function areAllObligationsPaid(?Prospek $prospek): bool
+    {
+        if (!$prospek) {
+            return false;
+        }
+
+        $catalog = self::getBiayaCatalog($prospek);
+        $paidItems = self::resolvePaidItems($prospek);
+
+        $allComponentsPaid = collect(['pendaftaran', 'perlengkapan', 'dpp', 'uang_gedung', 'ukt'])->every(function ($comp) use ($catalog, $paidItems) {
+            if (!empty($paidItems[$comp])) {
+                return true;
+            }
+            $price = ($comp === 'dpp')
+                ? (int) ($catalog['dpp']['base_price'] ?? ($catalog['dpp']['price'] ?? 0))
+                : (int) ($catalog[$comp]['price'] ?? 0);
+            return $price <= 0;
+        });
+
+        if ($allComponentsPaid) {
+            return true;
+        }
+
+        // Fallback untuk alur pelunasan legacy: harus ada transaksi Pelunasan terverifikasi dan sisa tagihan <= 0
+        $pelunasanAliases = Transaksi::getCategoryAliases(Transaksi::KATEGORI_PELUNASAN);
+        $hasVerifiedPelunasan = $prospek->transaksis()
+            ->whereIn('payment_status', VoucherDiscountService::VERIFIED_STATUSES)
+            ->where(function ($q) use ($pelunasanAliases) {
+                $q->whereIn('kategori', $pelunasanAliases)->orWhereIn('jenis', $pelunasanAliases);
+            })
+            ->exists();
+
+        return $hasVerifiedPelunasan && self::calculateRemainingPelunasan($prospek) <= 0;
+    }
+
+    /**
      * Susun rincian item_details Snap berdasarkan rincian biaya aktual transaksi.
      * Memastikan sum(price * quantity) === gross_amount sesuai spesifikasi Midtrans API.
      *
@@ -469,20 +526,27 @@ class MidtransService
         $grossAmount = (int) round($transaksi->nominal);
 
         $selected = [];
-        if (str_contains($detail, 'Pendaftaran') || str_contains($detail, 'Formulir')) {
-            $selected[] = 'pendaftaran';
-        }
-        if (str_contains($detail, 'Perlengkapan')) {
-            $selected[] = 'perlengkapan';
-        }
-        if (str_contains($detail, 'DPP') || str_contains($detail, 'Pengembangan Pendidikan')) {
-            $selected[] = 'dpp';
-        }
-        if (str_contains($detail, 'Gedung')) {
-            $selected[] = 'uang_gedung';
-        }
-        if (str_contains($detail, 'UKT') || str_contains($detail, 'Kuliah Tunggal')) {
-            $selected[] = 'ukt';
+        if (is_array($transaksi->selected_items) && !empty($transaksi->selected_items)) {
+            $selected = array_values(array_intersect(
+                ['pendaftaran', 'perlengkapan', 'dpp', 'uang_gedung', 'ukt'],
+                $transaksi->selected_items
+            ));
+        } else {
+            if (str_contains($detail, 'Pendaftaran') || str_contains($detail, 'Formulir')) {
+                $selected[] = 'pendaftaran';
+            }
+            if (str_contains($detail, 'Perlengkapan')) {
+                $selected[] = 'perlengkapan';
+            }
+            if (str_contains($detail, 'DPP') || str_contains($detail, 'Pengembangan Pendidikan')) {
+                $selected[] = 'dpp';
+            }
+            if (str_contains($detail, 'Gedung')) {
+                $selected[] = 'uang_gedung';
+            }
+            if (str_contains($detail, 'UKT') || str_contains($detail, 'Kuliah Tunggal')) {
+                $selected[] = 'ukt';
+            }
         }
 
         if (empty($selected) && $prospek?->prodi && $grossAmount > 0) {
@@ -894,14 +958,8 @@ class MidtransService
                         throw new InvalidArgumentException("Seluruh komponen pembayaran yang dipilih sudah lunas.");
                     }
                     $selectedItemKeys = $unpaidKeys;
-                    $verifiedCount = $lockedProspek->transaksis()
-                        ->whereIn('payment_status', VoucherDiscountService::VERIFIED_STATUSES)
-                        ->count();
-                    if ($verifiedCount >= 2) {
-                        throw new InvalidArgumentException("Alur pembayaran pendaftaran mendukung maksimal 2 kali transaksi. Calon mahasiswa telah memiliki {$verifiedCount} transaksi yang terverifikasi.");
-                    }
 
-                    $gate = self::getSequentialGateState($lockedProspek, $uktPeriod);
+                    $gate = self::getSequentialGateState($lockedProspek, $uktPeriod, $selectedItemKeys);
                     foreach ($selectedItemKeys as $reqKey) {
                         if (empty($gate['unlocked'][$reqKey])) {
                             throw new InvalidArgumentException($gate['lock_reasons'][$reqKey] ?? "Komponen pembayaran '{$reqKey}' belum dapat dibayar.");
@@ -1033,6 +1091,16 @@ class MidtransService
                 $notes = 'Pembayaran DPP PMB lunas penuh menggunakan voucher diskon 100%.';
             }
 
+            // Jika ada transaksi pending sebelumnya yang tidak bisa dipakai ulang (rincian berbeda atau forceNew),
+            // jangan timpa order_id-nya; tandai sebagai digantikan agar record & order_id lama tetap terlacak di DB
+            if ($existingPending) {
+                $existingPending->update([
+                    'payment_status'   => Transaksi::STATUS_REJECTED,
+                    'rejected_at'      => now(),
+                    'rejection_reason' => 'Digantikan oleh transaksi checkout baru.',
+                ]);
+            }
+
             $createdTransaksi = Transaksi::create([
                 'order_id'          => $orderId,
                 'prospek_id'        => $lockedProspek->id,
@@ -1041,6 +1109,7 @@ class MidtransService
                 'kategori'          => $savedCategory,
                 'nominal'           => $nominal,
                 'detail_pembayaran' => $detail,
+                'selected_items'    => !empty($selectedItemKeys) ? array_values($selectedItemKeys) : null,
                 'metode_pembayaran' => $paymentMethod,
                 'payment_status'    => $isZeroVoucherDppCheckout ? Transaksi::STATUS_VERIFIED : Transaksi::STATUS_PENDING,
                 'verified_at'       => $isZeroVoucherDppCheckout ? now() : null,
@@ -1174,13 +1243,16 @@ class MidtransService
         $customerEmail = $prospek->email ?: ($prospek->whatsapp . '@pmb.cic.ac.id');
 
         // Dynamic callback URLs: prioritaskan dari config/services.php atau .env,
-        // dengan fallback aman ke http://127.0.0.1:8000/pmb/akun/bayar.
+        // dengan fallback aman ke APP_URL aplikasi Laravel yang aktif.
         // Abaikan & cegah placeholder domain IANA (example.com / example.org / example.net).
-        $defaultLocalUrl = 'http://127.0.0.1:8000/pmb/akun/bayar';
+        $appUrl = rtrim(config('app.url', ''), '/');
+        $defaultRedirectUrl = ($appUrl && !str_starts_with($appUrl, 'http://localhost') && !str_starts_with($appUrl, 'http://127.0.0.1'))
+            ? ($appUrl . '/pmb/akun/bayar')
+            : url('/pmb/akun/bayar');
 
-        $resolveCallbackUrl = function (?string $configuredUrl) use ($defaultLocalUrl): string {
+        $resolveCallbackUrl = function (?string $configuredUrl) use ($defaultRedirectUrl): string {
             if (empty($configuredUrl)) {
-                return $defaultLocalUrl;
+                return $defaultRedirectUrl;
             }
 
             $trimmed = trim($configuredUrl);
@@ -1188,12 +1260,12 @@ class MidtransService
 
             // Cegah & ganti domain placeholder IANA (example.com / example.org / example.net)
             if (str_contains($lower, 'example.com') || str_contains($lower, 'example.org') || str_contains($lower, 'example.net')) {
-                return $defaultLocalUrl;
+                return $defaultRedirectUrl;
             }
 
-            // Normalisasi localhost:8000 menjadi 127.0.0.1:8000 agar konsisten dengan origin sesi lokal CAMABA
-            if (str_contains($lower, 'localhost:8000')) {
-                return str_replace(['localhost:8000', 'LOCALHOST:8000'], '127.0.0.1:8000', $trimmed);
+            // Cegah redirect ke localhost/127.0.0.1 ketika aplikasi berjalan di environment production
+            if (app()->isProduction() && (str_contains($lower, 'localhost') || str_contains($lower, '127.0.0.1'))) {
+                return $defaultRedirectUrl;
             }
 
             return $trimmed;
@@ -1233,25 +1305,11 @@ class MidtransService
      */
     public function createSnapToken(Transaksi $transaksi, bool $forceFresh = false): array
     {
-        if (!$forceFresh && !empty($transaksi->snap_token)) {
+        if (!empty($transaksi->snap_token) && (!$forceFresh || $transaksi->payment_status === Transaksi::STATUS_PENDING)) {
             return [
                 'token'        => $transaksi->snap_token,
                 'redirect_url' => $transaksi->snap_redirect_url,
             ];
-        }
-
-        // Jika forceFresh pada transaksi pending yang sudah ber-token:
-        // Buat Order ID baru agar Midtrans API menerima payload enabled_payments terbaru tanpa duplicate order ID error
-        if ($forceFresh && !empty($transaksi->snap_token) && $transaksi->payment_status !== Transaksi::STATUS_VERIFIED) {
-            $baseOrderId = preg_replace('/-\d{10,}$/', '', $transaksi->order_id);
-            $newOrderId = $baseOrderId . '-' . time() . rand(10, 99);
-            while (Transaksi::where('order_id', $newOrderId)->exists()) {
-                $newOrderId = $baseOrderId . '-' . time() . rand(100, 999);
-            }
-            $transaksi->order_id = $newOrderId;
-            $transaksi->snap_token = null;
-            $transaksi->snap_redirect_url = null;
-            $transaksi->save();
         }
 
         self::configure();
@@ -1334,12 +1392,13 @@ class MidtransService
     }
 
     /**
-     * Memproses notifikasi webhook pembayaran dari server Midtrans secara idempotent.
+     * Memproses notifikasi webhook pembayaran dari server Midtrans secara idempotent & anti race-condition.
      *
      * @param array<string, mixed> $payload
+     * @param bool $requireSignature Wajib true untuk webhook publik; false khusus hasil API status resmi Midtrans.
      * @return array<string, mixed>
      */
-    public function processNotification(array $payload): array
+    public function processNotification(array $payload, bool $requireSignature = true): array
     {
         $orderId = (string) ($payload['order_id'] ?? '');
         $statusCode = (string) ($payload['status_code'] ?? '');
@@ -1360,13 +1419,13 @@ class MidtransService
             }
         }
 
-        if (empty($orderId) || empty($statusCode) || empty($grossAmount) || empty($signatureKey) || empty($transactionStatus)) {
+        if (empty($orderId) || empty($statusCode) || empty($grossAmount) || empty($transactionStatus) || ($requireSignature && empty($signatureKey))) {
             Log::warning('Midtrans Notification: Payload tidak lengkap', ['order_id' => $orderId]);
             throw new InvalidArgumentException('Parameter notifikasi Midtrans tidak lengkap.');
         }
 
-        // 1. Verifikasi Signature
-        if (!$this->verifySignature($orderId, $statusCode, $grossAmount, $signatureKey)) {
+        // 1. Verifikasi Signature (wajib untuk webhook publik)
+        if ($requireSignature && !$this->verifySignature($orderId, $statusCode, $grossAmount, $signatureKey)) {
             Log::warning('Midtrans Notification: Signature tidak valid', [
                 'order_id'    => $orderId,
                 'status_code' => $statusCode,
@@ -1374,28 +1433,29 @@ class MidtransService
             throw new InvalidArgumentException('Signature key notifikasi Midtrans tidak valid.');
         }
 
-        // 2. Cocokkan Transaksi Lokal
-        $transaksi = Transaksi::where('order_id', $orderId)->first();
-        if (!$transaksi) {
-            Log::error('Midtrans Notification: Transaksi lokal tidak ditemukan', ['order_id' => $orderId]);
-            throw new ModelNotFoundException("Transaksi dengan Order ID {$orderId} tidak ditemukan di sistem.");
-        }
+        // 2. Proses Status Pembayaran secara Atomik & Idempotent dengan Row-Level Locking
+        return DB::transaction(function () use ($orderId, $grossAmount, $transactionStatus, $fraudStatus, $paymentType, $payload) {
+            $transaksi = Transaksi::where('order_id', $orderId)->lockForUpdate()->first();
+            if (!$transaksi) {
+                Log::error('Midtrans Notification: Transaksi lokal tidak ditemukan', ['order_id' => $orderId]);
+                throw new ModelNotFoundException("Transaksi dengan Order ID {$orderId} tidak ditemukan di sistem.");
+            }
 
-        // 3. Cocokkan Nominal Transaksi
-        $nominalExpected = (int) round($transaksi->nominal);
-        $nominalReceived = (int) round((float) $grossAmount);
-        if ($nominalExpected !== $nominalReceived) {
-            Log::error('Midtrans Notification: Nominal tidak cocok', [
-                'order_id' => $orderId,
-                'expected' => $nominalExpected,
-                'received' => $nominalReceived,
-            ]);
-            throw new InvalidArgumentException("Nominal pembayaran ({$nominalReceived}) tidak cocok dengan tagihan ({$nominalExpected}).");
-        }
+            // Cocokkan Nominal Transaksi secara otoritatif
+            $nominalExpected = (int) round((float) $transaksi->nominal);
+            $nominalReceived = (int) round((float) $grossAmount);
+            if ($nominalExpected !== $nominalReceived) {
+                Log::error('Midtrans Notification: Nominal tidak cocok', [
+                    'order_id' => $orderId,
+                    'expected' => $nominalExpected,
+                    'received' => $nominalReceived,
+                ]);
+                throw new InvalidArgumentException("Nominal pembayaran ({$nominalReceived}) tidak cocok dengan tagihan ({$nominalExpected}).");
+            }
 
-        // 4. Proses Status Pembayaran secara Idempotent
-        return DB::transaction(function () use ($transaksi, $transactionStatus, $fraudStatus, $paymentType, $payload) {
-            $prospek = $transaksi->prospek;
+            $prospek = $transaksi->prospek_id
+                ? Prospek::with('prodi')->where('id', $transaksi->prospek_id)->lockForUpdate()->first()
+                : null;
             $oldPaymentStatus = $transaksi->payment_status;
 
             // Kasus 1: Pembayaran BERHASIL (settlement atau capture accept)
@@ -1413,6 +1473,17 @@ class MidtransService
                     ];
                 }
 
+                // Cek apakah transaksi ini terhubung ke voucher yang sudah dibatalkan/dilepas
+                $cancelledVoucherUsage = VoucherUsage::where('transaksi_id', $transaksi->id)
+                    ->where('status', VoucherUsage::STATUS_CANCELLED)
+                    ->lockForUpdate()
+                    ->first();
+
+                $notesUpdate = $transaksi->notes;
+                if ($cancelledVoucherUsage) {
+                    $notesUpdate = trim(($notesUpdate ? $notesUpdate . "\n" : '') . "[PERINGATAN] Pembayaran masuk untuk transaksi yang voucher diskonnya ({$cancelledVoucherUsage->voucher_code}) sudah dibatalkan. Potongan Rp " . number_format((int) $cancelledVoucherUsage->discount_amount, 0, ',', '.') . " tidak berlaku.");
+                }
+
                 $transaksi->update([
                     'payment_status'   => Transaksi::STATUS_VERIFIED,
                     'payment_type'     => $paymentType,
@@ -1423,26 +1494,57 @@ class MidtransService
                     'rejected_by'      => null,
                     'rejected_at'      => null,
                     'rejection_reason' => null,
+                    'notes'            => $notesUpdate,
                 ]);
 
-                // Update status prospek PMB: ketika pembayaran berhasil dikonfirmasi oleh Midtrans, status otomatis berubah menjadi LUNAS
+                // Update status prospek PMB secara akurat:
+                // Hanya menjadi LUNAS jika SELURUH kewajiban pembayaran sudah terpenuhi (dan tidak ada voucher batal yang belum dilunasi)
                 if ($prospek) {
+                    $prospek->load('transaksis');
                     $oldStatus = $prospek->status;
-                    $prospek->update([
-                        'status'       => 'LUNAS',
-                        'stage_number' => 7,
-                    ]);
+                    $isAllPaid = !$cancelledVoucherUsage && self::areAllObligationsPaid($prospek);
 
-                    // Catat riwayat di ProspekTimeline
-                    ProspekTimeline::create([
-                        'prospek_id'    => $prospek->id,
-                        'user_id'       => null, // Verifikasi otomatis sistem via Midtrans Webhook
-                        'title'         => 'Pembayaran Berhasil Terkonfirmasi (Midtrans)',
-                        'notes'         => "Pembayaran Order ID {$transaksi->order_id} sebesar Rp " . number_format($transaksi->nominal, 0, ',', '.') . " sukses dikonfirmasi via Midtrans ({$paymentType}). Status prospek otomatis diperbarui menjadi LUNAS.",
-                        'status_before' => $oldStatus,
-                        'status_after'  => 'LUNAS',
-                        'time'          => now(),
-                    ]);
+                    if ($isAllPaid) {
+                        $prospek->update([
+                            'status'       => 'LUNAS',
+                            'stage_number' => 7,
+                        ]);
+
+                        ProspekTimeline::create([
+                            'prospek_id'    => $prospek->id,
+                            'user_id'       => null,
+                            'title'         => 'Pembayaran Berhasil Terkonfirmasi (Midtrans)',
+                            'notes'         => "Pembayaran Order ID {$transaksi->order_id} sebesar Rp " . number_format($transaksi->nominal, 0, ',', '.') . " sukses dikonfirmasi via Midtrans ({$paymentType}). Seluruh kewajiban lunas; status prospek diperbarui menjadi LUNAS.",
+                            'status_before' => $oldStatus,
+                            'status_after'  => 'LUNAS',
+                            'time'          => now(),
+                        ]);
+                    } else {
+                        // Pembayaran sebagian komponen: jangan langsung ubah ke LUNAS
+                        $targetStatus = $oldStatus;
+                        $targetStage = $prospek->stage_number;
+                        if (in_array(strtoupper((string) $oldStatus), ['', 'BARU', 'HOT', 'WARM', 'COLD'], true)) {
+                            $targetStatus = (($prospek->status_formulir ?? '') === 'Sudah Isi') ? 'FORMULIR' : ($oldStatus ?: 'BARU');
+                            $targetStage = (($prospek->status_formulir ?? '') === 'Sudah Isi') ? 5 : ($prospek->stage_number ?: 1);
+                        }
+
+                        if ($targetStatus !== $oldStatus || $targetStage !== $prospek->stage_number) {
+                            $prospek->update([
+                                'status'       => $targetStatus,
+                                'stage_number' => $targetStage,
+                            ]);
+                        }
+
+                        ProspekTimeline::create([
+                            'prospek_id'    => $prospek->id,
+                            'user_id'       => null,
+                            'title'         => 'Pembayaran Komponen Terkonfirmasi (Midtrans)',
+                            'notes'         => "Pembayaran Order ID {$transaksi->order_id} sebesar Rp " . number_format($transaksi->nominal, 0, ',', '.') . " sukses dikonfirmasi via Midtrans ({$paymentType}). Status prospek dipertahankan ({$targetStatus}) karena masih ada kewajiban lain yang belum lunas.",
+                            'status_before' => $oldStatus,
+                            'status_after'  => $targetStatus,
+                            'time'          => now(),
+                        ]);
+                    }
                 }
 
                 Log::info('Midtrans Notification: Pembayaran berhasil', [
@@ -1562,7 +1664,8 @@ class MidtransService
             $statusResponse = \Midtrans\Transaction::status($orderId);
             $payload = (array) $statusResponse;
 
-            $this->processNotification($payload);
+            // Sinkronisasi langsung dari API server-to-server Midtrans (dengan ServerKey) tidak selalu membawa signature_key
+            $this->processNotification($payload, false);
 
             return Transaksi::where('order_id', $orderId)->first();
         } catch (\Throwable $e) {

@@ -230,8 +230,10 @@ class MidtransPaymentController extends Controller
                 ]);
             }
 
-            // Dapatkan Snap Token dari Midtrans (selalu pastikan sinkron dengan metode pembayaran aktif di Admin)
-            $snap = $this->midtransService->createSnapToken($transaksi, true);
+            // Dapatkan Snap Token dari Midtrans.
+            // Gunakan kembali snap_token yang masih valid jika transaksi masih pending.
+            // createSnapToken() akan membuat order_id baru hanya jika benar-benar diperlukan.
+            $snap = $this->midtransService->createSnapToken($transaksi, $forceNew);
             $transaksiItem['snap_token'] = $snap['token'];
 
             return response()->json([
@@ -252,15 +254,28 @@ class MidtransPaymentController extends Controller
                 'message' => $e->getMessage(),
             ], 422);
         } catch (\Throwable $e) {
+            // Log detail error di server — jangan kirimkan pesan mentah ke frontend
+            \Illuminate\Support\Facades\Log::error('[MidtransPaymentController] checkout error', [
+                'message'   => $e->getMessage(),
+                'file'      => $e->getFile(),
+                'line'      => $e->getLine(),
+                'prospek_id' => $prospek?->id,
+            ]);
             return response()->json([
                 'success' => false,
-                'message' => 'Terjadi kesalahan saat memproses pembayaran: ' . $e->getMessage(),
+                'message' => 'Terjadi kesalahan saat memproses pembayaran. Silakan coba kembali atau hubungi tim kami.',
             ], 500);
         }
     }
 
     /**
      * Memeriksa status aktual pembayaran suatu Order ID dari database lokal.
+     *
+     * Keamanan:
+     * - User yang terautentikasi hanya dapat mengakses transaksi milik dirinya sendiri.
+     * - Staff CRM (admin/hm/cs/spv) dapat mengakses semua transaksi.
+     * - Guest tidak diizinkan mengakses endpoint ini secara langsung.
+     * - pendaftar_name hanya dikembalikan jika user memiliki akses staff.
      */
     public function status(Request $request, $orderId): JsonResponse
     {
@@ -271,6 +286,34 @@ class MidtransPaymentController extends Controller
                 'success' => false,
                 'message' => "Tagihan dengan Order ID {$orderId} tidak ditemukan.",
             ], 404);
+        }
+
+        // Validasi kepemilikan transaksi
+        $user = auth()->user();
+        if ($user) {
+            $userRole  = strtolower($user->role ?? '');
+            $staffRoles = ['admin', 'hm', 'cs', 'sales', 'spv'];
+            $isStaff    = in_array($userRole, $staffRoles);
+
+            if (!$isStaff) {
+                // Camaba hanya boleh mengakses transaksi miliknya sendiri
+                $prospek = $transaksi->prospek;
+                $isOwner = $prospek && (
+                    $prospek->user_id == $user->id
+                    || (!empty($prospek->email) && !empty($user->email) && strtolower($prospek->email) === strtolower($user->email))
+                    || (!empty($prospek->whatsapp) && !empty($user->phone) && $prospek->whatsapp === $user->phone)
+                );
+                if (!$isOwner) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Anda tidak memiliki akses untuk memeriksa status tagihan ini.',
+                    ], 403);
+                }
+            }
+        } else {
+            // Untuk Guest (unauthenticated), status pembayaran dapat diakses untuk mendukung alur pembayaran publik (misal: polling di camaba-pay.blade.php)
+            // Namun seluruh data pribadi pendaftar (pendaftar_name, kontak, dsb) diproteksi secara ketat dan tidak pernah dikembalikan.
+            // IDOR antar-Camaba tetap dicegah karena jika ada Camaba yang login mencoba membuka tagihan Camaba lain, blok di atas memvalidasi kepemilikan akun (403).
         }
 
         // Jika belum verified, coba sinkronisasi status terbaru langsung dari Midtrans API
@@ -287,6 +330,11 @@ class MidtransPaymentController extends Controller
         $isPending = in_array($paymentStatus, [Transaksi::STATUS_PENDING, 'pending']);
         $isRejected = in_array($paymentStatus, [Transaksi::STATUS_REJECTED, 'failed', 'batal']);
 
+        // Hanya staff yang boleh melihat nama pendaftar dalam response — sembunyikan dari Camaba biasa
+        $staffRolesForResponse = ['admin', 'hm', 'cs', 'sales', 'spv'];
+        $userForResponse = auth()->user();
+        $isStaffResponse = $userForResponse && in_array(strtolower($userForResponse->role ?? ''), $staffRolesForResponse);
+
         return response()->json([
             'success'           => true,
             'order_id'          => $transaksi->order_id,
@@ -299,7 +347,7 @@ class MidtransPaymentController extends Controller
             'rejection_reason'  => $transaksi->rejection_reason,
             'metode_pembayaran' => $transaksi->metode_pembayaran,
             'payment_type'      => $transaksi->payment_type,
-            'pendaftar_name'    => $transaksi->prospek?->name,
+            'pendaftar_name'    => $isStaffResponse ? $transaksi->prospek?->name : null,
             'tanggal'           => $transaksi->tanggal ? $transaksi->tanggal->format('d M Y, H:i') : null,
         ]);
     }
@@ -311,6 +359,19 @@ class MidtransPaymentController extends Controller
     {
         $transaksi = Transaksi::where('order_id', $orderId)->with(['prospek.prodi', 'prospek.sekolah'])->firstOrFail();
         $pendaftar = $transaksi->prospek;
+
+        // Otorisasi IDOR: Jika user yang sedang login bertipe Camaba, pastikan hanya dapat membuka tagihan miliknya sendiri
+        $user = auth()->user();
+        if ($user && strtolower($user->role ?? '') === 'camaba') {
+            $isOwner = $pendaftar && (
+                $pendaftar->user_id == $user->id
+                || (!empty($pendaftar->email) && !empty($user->email) && strtolower($pendaftar->email) === strtolower($user->email))
+                || (!empty($pendaftar->whatsapp) && !empty($user->phone) && $pendaftar->whatsapp === $user->phone)
+            );
+            if (!$isOwner) {
+                abort(403, 'Anda tidak memiliki hak akses untuk membuka halaman pembayaran calon mahasiswa lain.');
+            }
+        }
 
         if ($transaksi->payment_status !== Transaksi::STATUS_VERIFIED) {
             $synced = $this->midtransService->syncStatusFromMidtransApi($transaksi->order_id);
