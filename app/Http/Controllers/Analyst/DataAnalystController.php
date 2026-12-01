@@ -231,7 +231,7 @@ class DataAnalystController extends Controller
                     ->count();
 
                 // First response speed
-                $firstFollowUps = FollowUp::where('user_id', $s->id)
+                $firstFollowUps = FollowUp::where('follow_ups.user_id', $s->id)
                     ->join('prospeks', 'follow_ups.prospek_id', '=', 'prospeks.id')
                     ->whereIn('follow_ups.prospek_id', (clone $prospeks)->select('prospeks.id'))
                     ->selectRaw($diffRaw)
@@ -287,7 +287,7 @@ class DataAnalystController extends Controller
                     ->count();
 
                 // Kecepatan respon CS sejak handover
-                $firstCsFollowUps = FollowUp::where('user_id', $cs->id)
+                $firstCsFollowUps = FollowUp::where('follow_ups.user_id', $cs->id)
                     ->join('prospeks', 'follow_ups.prospek_id', '=', 'prospeks.id')
                     ->whereIn('follow_ups.prospek_id', (clone $csProspeks)->select('prospeks.id'))
                     ->selectRaw($diffRaw)
