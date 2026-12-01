@@ -1235,7 +1235,7 @@ class CamabaPortalController extends Controller
             'file_size'     => $file->getSize(),
             'mime_type'     => $file->getMimeType(),
             'uploaded_at'   => now()->format('Y-m-d H:i:s'),
-            'status'        => 'Menunggu Verifikasi',
+            'status'        => 'Sudah Upload',
             'catatan'       => null,
         ];
 
@@ -1382,7 +1382,7 @@ class CamabaPortalController extends Controller
                 'file_size'     => $file->getSize(),
                 'mime_type'     => $file->getMimeType(),
                 'uploaded_at'   => now()->format('Y-m-d H:i:s'),
-                'status'        => 'Menunggu Verifikasi',
+                'status'        => 'Sudah Upload',
                 'catatan'       => null,
             ];
 

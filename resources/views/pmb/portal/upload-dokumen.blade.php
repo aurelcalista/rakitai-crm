@@ -218,7 +218,6 @@
             @php
                 $isUploaded = !empty($berkasData[$key]['file_path']);
                 $docItem = $berkasData[$key] ?? null;
-                $docStatus = $docItem['status'] ?? 'Belum Diunggah';
             @endphp
 
             <!-- Kartu Dokumen Persyaratan Ringkas -->
@@ -284,24 +283,10 @@
 
                         <!-- Badge Status Dokumen -->
                         @if($isUploaded)
-                            <div>
-                                @if($docStatus === 'Disetujui')
-                                    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                        <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
-                                        Disetujui
-                                    </span>
-                                @elseif($docStatus === 'Ditolak')
-                                    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
-                                        <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/></svg>
-                                        Ditolak
-                                    </span>
-                                @else
-                                    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                                        <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                                        Menunggu
-                                    </span>
-                                @endif
-                            </div>
+                            <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
+                                Sudah Upload
+                            </span>
                         @else
                             @if(!empty($doc['is_optional']))
                                 <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
@@ -324,14 +309,6 @@
                             {{ $doc['subtitle'] }}
                         </p>
                     </div>
-
-                    <!-- Informasi Penolakan Dokumen jika ditolak verifikator -->
-                    @if($docStatus === 'Ditolak' && !empty($docItem['catatan']))
-                        <div class="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-left text-[11px] text-rose-800">
-                            <strong class="font-bold block mb-0.5">Alasan Penolakan:</strong>
-                            <span>{{ $docItem['catatan'] }}</span>
-                        </div>
-                    @endif
 
                     <!-- Persyaratan Box Compact -->
                     <div class="bg-slate-50 rounded-xl p-2.5 sm:p-3 border border-slate-100 text-left space-y-1.5 text-[11px] text-slate-600">
@@ -425,13 +402,11 @@
                                     <span>Unduh</span>
                                 </a>
 
-                                @if($docStatus !== 'Disetujui')
-                                    <button type="button"
-                                            @click="isChanging = !isChanging"
-                                            class="px-2 py-1 rounded-lg text-[10px] font-bold bg-blue-50 border border-blue-200 hover:bg-blue-100 text-[#0b3d82] transition">
-                                        <span x-text="isChanging ? 'Batal' : 'Ganti'"></span>
-                                    </button>
-                                @endif
+                                <button type="button"
+                                        @click="isChanging = !isChanging"
+                                        class="px-2 py-1 rounded-lg text-[10px] font-bold bg-blue-50 border border-blue-200 hover:bg-blue-100 text-[#0b3d82] transition">
+                                    <span x-text="isChanging ? 'Batal' : 'Ganti'"></span>
+                                </button>
                             </div>
                         </div>
                     @endif

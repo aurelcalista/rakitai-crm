@@ -472,7 +472,6 @@ Route::middleware('auth')->group(function () {
         Route::delete('/pendaftar/{id}',                    [\App\Http\Controllers\Pmb\PmbPendaftarController::class, 'destroy'])->name('pendaftar.destroy');
         Route::post('/pendaftar/{id}/reset-password',       [\App\Http\Controllers\Pmb\PmbPendaftarController::class, 'resetPassword'])->name('pendaftar.reset-password');
         Route::get('/pendaftar/{id}/dokumen/{type}',        [\App\Http\Controllers\Pmb\PmbPendaftarController::class, 'viewDokumen'])->name('pendaftar.dokumen.view');
-        Route::post('/pendaftar/{id}/dokumen/{type}/verify', [\App\Http\Controllers\Pmb\PmbPendaftarController::class, 'verifyDokumen'])->name('pendaftar.dokumen.verify');
 
         // Data Pembayaran PMB
         Route::get('/pembayaran',                     [\App\Http\Controllers\Pmb\PmbPembayaranController::class, 'index'])->name('pembayaran.index');

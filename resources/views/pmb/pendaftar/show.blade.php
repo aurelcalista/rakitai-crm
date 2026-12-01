@@ -23,20 +23,6 @@
     <div class="space-y-6" x-data="{
         editModalOpen: false,
         resetModalOpen: false,
-        verifyModalOpen: false,
-        verifyDocKey: '',
-        verifyDocTitle: '',
-        verifyActionUrl: '',
-        verifyStatus: 'Disetujui',
-        verifyCatatan: '',
-        openVerifyModal(key, title, currentStatus, currentCatatan) {
-            this.verifyDocKey = key;
-            this.verifyDocTitle = title;
-            this.verifyActionUrl = '{{ url('pmb/pendaftar/' . $pendaftar->id . '/dokumen') }}/' + key + '/verify';
-            this.verifyStatus = (currentStatus && currentStatus !== 'Menunggu Verifikasi') ? currentStatus : 'Disetujui';
-            this.verifyCatatan = currentCatatan || '';
-            this.verifyModalOpen = true;
-        },
         isProcessingMidtrans: false,
         toastMessage: '',
         toastType: 'success',
@@ -671,7 +657,7 @@
                                 </span>
                             @endif
                         </div>
-                        <p class="text-xs text-slate-500 mt-0.5">Berkas fisik & digital resmi yang diunggah calon mahasiswa untuk verifikasi administrasi PMB</p>
+                        <p class="text-xs text-slate-500 mt-0.5">Berkas fisik & digital resmi yang diunggah calon mahasiswa</p>
                     </div>
                 </div>
 
@@ -693,7 +679,6 @@
                     @php
                         $docItem = $berkasData[$key] ?? null;
                         $isUploaded = !empty($docItem['file_path']);
-                        $docStatus = $docItem['status'] ?? 'Menunggu Verifikasi';
                     @endphp
 
                     <div class="rounded-2xl border transition-all duration-200 flex flex-col justify-between p-4 {{ $isUploaded ? 'bg-white border-slate-200/90 shadow-2xs hover:shadow-xs' : 'bg-slate-50/60 border-dashed border-slate-200' }}">
@@ -722,22 +707,10 @@
 
                                 <div>
                                     @if($isUploaded)
-                                        @if($docStatus === 'Disetujui')
-                                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                                <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
-                                                Disetujui
-                                            </span>
-                                        @elseif($docStatus === 'Ditolak')
-                                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
-                                                <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/></svg>
-                                                Ditolak
-                                            </span>
-                                        @else
-                                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                                                <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                                                Menunggu Verifikasi
-                                            </span>
-                                        @endif
+                                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                            <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
+                                            Sudah Upload
+                                        </span>
                                     @else
                                         @if(!empty($doc['is_optional']))
                                             <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium bg-amber-50 text-amber-700 border border-amber-200">
@@ -782,13 +755,6 @@
                                         <span>{{ !empty($docItem['uploaded_at']) ? \Carbon\Carbon::parse($docItem['uploaded_at'])->format('d M Y, H:i') : '-' }}</span>
                                     </div>
                                 </div>
-
-                                @if($docStatus === 'Ditolak' && !empty($docItem['catatan']))
-                                    <div class="p-2 rounded-lg bg-rose-50 border border-rose-200 text-[10px] text-rose-800">
-                                        <strong class="font-bold block">Alasan Ditolak:</strong>
-                                        <span>{{ $docItem['catatan'] }}</span>
-                                    </div>
-                                @endif
                             @else
                                 <div class="py-3 px-2 rounded-xl bg-slate-100/60 border border-dashed border-slate-200 text-center text-[10px] text-slate-400">
                                     Calon mahasiswa belum mengunggah dokumen ini
@@ -821,109 +787,10 @@
                                         </svg>
                                     </a>
                                 </div>
-
-                                <!-- Verifikasi Button -->
-                                <button type="button"
-                                        @click="openVerifyModal('{{ $key }}', '{{ addslashes($doc['title']) }}', '{{ $docStatus }}', '{{ addslashes($docItem['catatan'] ?? '') }}')"
-                                        class="px-2.5 py-1.5 rounded-lg text-[10px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer"
-                                        title="Ubah status verifikasi dokumen">
-                                    Verifikasi
-                                </button>
                             </div>
                         @endif
                     </div>
                 @endforeach
-            </div>
-        </div>
-
-        <!-- Modal: Verifikasi Dokumen Persyaratan -->
-        <div
-            x-show="verifyModalOpen"
-            x-cloak
-            class="fixed inset-0 z-50 overflow-y-auto"
-            aria-labelledby="modal-title" role="dialog" aria-modal="true"
-        >
-            <div class="flex items-end justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
-                <div x-show="verifyModalOpen" x-transition.opacity class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity" @click="verifyModalOpen = false"></div>
-                <span class="hidden sm:inline-block sm:align-middle sm:h-screen">&#8203;</span>
-
-                <div
-                    x-show="verifyModalOpen"
-                    x-transition.scale.origin.bottom
-                    class="inline-block align-bottom bg-white rounded-3xl text-left overflow-hidden shadow-2xl transform transition-all sm:my-8 sm:align-middle sm:max-w-md sm:w-full border border-slate-100"
-                >
-                    <form :action="verifyActionUrl" method="POST">
-                        @csrf
-                        <div class="p-6 border-b border-slate-100">
-                            <div class="flex items-center justify-between">
-                                <div class="flex items-center gap-2">
-                                    <div class="w-8 h-8 rounded-xl bg-blue-50 text-[#0b3d82] flex items-center justify-center shrink-0">
-                                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                                        </svg>
-                                    </div>
-                                    <h3 class="text-base font-bold text-slate-900 font-display">Verifikasi Dokumen</h3>
-                                </div>
-                                <button type="button" @click="verifyModalOpen = false" class="text-slate-400 hover:text-slate-600">
-                                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-                                </button>
-                            </div>
-                            <p class="text-xs text-slate-500 mt-1">
-                                Dokumen: <strong class="text-slate-800" x-text="verifyDocTitle"></strong>
-                            </p>
-                        </div>
-
-                        <div class="p-6 space-y-4">
-                            <!-- Pilihan Status -->
-                            <div>
-                                <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Status Verifikasi</label>
-                                <div class="grid grid-cols-2 gap-2.5">
-                                    <label class="flex items-center gap-2.5 p-3 rounded-xl border cursor-pointer transition text-xs font-semibold"
-                                           :class="verifyStatus === 'Disetujui' ? 'border-emerald-500 bg-emerald-50/50 text-emerald-900 ring-2 ring-emerald-200' : 'border-slate-200 hover:bg-slate-50 text-slate-700'">
-                                        <input type="radio" name="status" value="Disetujui" x-model="verifyStatus" class="text-emerald-600 focus:ring-emerald-500">
-                                        <span>Setujui Berkas</span>
-                                    </label>
-
-                                    <label class="flex items-center gap-2.5 p-3 rounded-xl border cursor-pointer transition text-xs font-semibold"
-                                           :class="verifyStatus === 'Ditolak' ? 'border-rose-500 bg-rose-50/50 text-rose-900 ring-2 ring-rose-200' : 'border-slate-200 hover:bg-slate-50 text-slate-700'">
-                                        <input type="radio" name="status" value="Ditolak" x-model="verifyStatus" class="text-rose-600 focus:ring-rose-500">
-                                        <span>Tolak Berkas</span>
-                                    </label>
-                                </div>
-                            </div>
-
-                            <!-- Catatan Penolakan / Verifikasi -->
-                            <div>
-                                <label class="block text-xs font-bold text-slate-700 mb-1">
-                                    Catatan / Alasan
-                                    <span class="text-slate-400 font-normal text-[11px]" x-show="verifyStatus === 'Ditolak'">(Wajib diisi jika ditolak)</span>
-                                </label>
-                                <textarea name="catatan"
-                                          x-model="verifyCatatan"
-                                          rows="3"
-                                          placeholder="Contoh: Foto buram / scan kurang jelas, mohon unggah ulang..."
-                                          class="w-full text-xs rounded-xl border border-slate-200 p-3 focus:border-[#0b3d82] focus:ring-2 focus:ring-blue-100 text-slate-800 placeholder-slate-400"></textarea>
-                            </div>
-                        </div>
-
-                        <div class="bg-slate-50 px-6 py-4 flex items-center justify-end gap-2.5 border-t border-slate-100">
-                            <button
-                                type="button"
-                                @click="verifyModalOpen = false"
-                                class="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 hover:bg-slate-200/60 rounded-xl transition cursor-pointer"
-                            >
-                                Batal
-                            </button>
-                            <button
-                                type="submit"
-                                class="px-5 py-2 text-xs font-bold text-white rounded-xl shadow-xs transition cursor-pointer"
-                                :class="verifyStatus === 'Disetujui' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'"
-                            >
-                                Simpan Status
-                            </button>
-                        </div>
-                    </form>
-                </div>
             </div>
         </div>
 

@@ -213,59 +213,6 @@ class PmbPendaftarController extends Controller
         return Storage::disk('local')->response($filePath);
     }
 
-    /**
-     * Verifikasi status dokumen persyaratan pendaftar (Disetujui / Ditolak / Menunggu Verifikasi).
-     */
-    public function verifyDokumen(Request $request, $id, string $type)
-    {
-        if ($type === 'surat_keterangan') {
-            $type = 'surat_pernyataan';
-        }
-
-        $allowedKeys = array_unique(array_merge(array_keys(CamabaPortalController::DOKUMEN_PERSYARATAN), ['surat_keterangan']));
-        if (!in_array($type, $allowedKeys)) {
-            abort(404, 'Jenis dokumen tidak valid.');
-        }
-
-        $pendaftar = Prospek::findOrFail($id);
-        $berkasData = is_array($pendaftar->berkas_data) ? $pendaftar->berkas_data : [];
-
-        $targetKey = $type;
-        if (empty($berkasData[$targetKey]['file_path']) && $type === 'surat_pernyataan' && !empty($berkasData['surat_keterangan']['file_path'])) {
-            $targetKey = 'surat_keterangan';
-        }
-
-        if (empty($berkasData[$targetKey]['file_path'])) {
-            return redirect()->back()->with('error', 'Dokumen belum diunggah oleh calon mahasiswa.');
-        }
-
-        $validated = $request->validate([
-            'status'  => 'required|in:Disetujui,Ditolak,Menunggu Verifikasi',
-            'catatan' => 'nullable|string|max:500',
-        ]);
-
-        $berkasData[$type]['status'] = $validated['status'];
-        $berkasData[$type]['catatan'] = $validated['catatan'] ?? null;
-        $berkasData[$type]['verified_at'] = now()->format('Y-m-d H:i:s');
-        $berkasData[$type]['verified_by'] = auth()->user()->name ?? 'Staff';
-
-        $pendaftar->berkas_data = $berkasData;
-        $pendaftar->save();
-
-        $docTitle = CamabaPortalController::DOKUMEN_PERSYARATAN[$type]['title'] ?? $type;
-        $user = auth()->user();
-
-        ProspekTimeline::create([
-            'prospek_id' => $pendaftar->id,
-            'user_id'    => $user->id,
-            'title'      => "Verifikasi Dokumen: {$docTitle}",
-            'notes'      => "Status dokumen diubah menjadi '{$validated['status']}' oleh {$user->name} ({$user->role})." . (!empty($validated['catatan']) ? " Catatan: {$validated['catatan']}" : ''),
-            'action'     => 'verifikasi_berkas',
-        ]);
-
-        return redirect()->back()->with('success', "Status dokumen {$docTitle} berhasil diperbarui menjadi {$validated['status']}.");
-    }
-
     public function update(Request $request, $id)
     {
         $pendaftar = Prospek::findOrFail($id);
