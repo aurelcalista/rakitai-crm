@@ -805,6 +805,22 @@ class Prospek extends Model
         return $this->hasMany(Transaksi::class);
     }
 
+    public function kunjungans()
+    {
+        return $this->hasMany(Kunjungan::class, 'prospek_id')
+            ->orderBy('tanggal', 'desc')
+            ->orderBy('waktu', 'desc')
+            ->orderBy('id', 'desc');
+    }
+
+    public function latestKunjungan()
+    {
+        return $this->hasOne(Kunjungan::class, 'prospek_id')->ofMany([
+            'tanggal' => 'max',
+            'id' => 'max',
+        ]);
+    }
+
     public function deletedBy()
     {
         return $this->belongsTo(User::class, 'deleted_by');

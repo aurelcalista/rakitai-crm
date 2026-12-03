@@ -133,6 +133,34 @@
         }
     </style>
 </head>
+@php
+    $authUser = auth()->user();
+    $userRole = (string) ($authUser?->role ?? '');
+    $roleLower = strtolower($userRole);
+    $isAnalyst = in_array($roleLower, ['data analyst', 'data-analyst', 'analyst'], true);
+    $isKunjungan = request()->is('kunjungan*', 'sales/kunjungan*', 'spv/kunjungan*', 'admin/kunjungan*', 'prospek-kunjungan*', 'prospek/*/kunjungan');
+    $isStorage = request()->is('storage/*');
+    $isProspek = !$isKunjungan && request()->is('prospek*', 'sales/prospek*', 'spv/prospek*', 'analyst/prospek*');
+
+    $rawMessage = isset($exception) ? trim((string) $exception->getMessage()) : '';
+    $customMessage = ($rawMessage !== '' && !in_array($rawMessage, ['This action is unauthorized.', 'Unauthorized action.'], true))
+        ? $rawMessage
+        : null;
+
+    if ($isStorage) {
+        $errorDesc = 'Berkas atau gambar dokumentasi belum dapat diakses secara langsung dari penyimpanan publik.';
+    } elseif ($isAnalyst) {
+        $errorDesc = $customMessage ?: 'Akun Data Analyst bersifat hanya-baca (read-only) untuk kebutuhan analisis, monitoring, dan ekspor laporan.';
+    } elseif ($isKunjungan) {
+        $errorDesc = $customMessage ?: 'Akun Anda saat ini tidak memiliki wewenang untuk membuka atau mengubah data kunjungan ini.';
+    } elseif ($isProspek && $roleLower === 'cs') {
+        $errorDesc = $customMessage ?: 'Akun Anda saat ini tidak memiliki wewenang untuk membuka atau mengelola data prospek ini.';
+    } else {
+        $errorDesc = $customMessage ?: 'Akun Anda' . ($userRole !== '' ? " ({$userRole})" : '') . ' saat ini tidak memiliki wewenang untuk mengakses halaman atau aksi tersebut.';
+    }
+
+    $dashboardUrl = auth()->check() ? route('dashboard') : url('/');
+@endphp
 <body>
     <div class="blob blob-1"></div>
     <div class="blob blob-2"></div>
@@ -147,23 +175,58 @@
         <h1 class="error-title">Akses Ditolak (Unauthorized)</h1>
         
         <p class="error-desc">
-            Akun Anda saat ini tidak memiliki wewenang untuk membuka atau mengelola data prospek ini.
+            {{ $errorDesc }}
         </p>
 
         <div class="info-box">
             <strong>Mengapa ini terjadi?</strong><br>
-            • Sesuai aturan PRD & SOP CRM, prospek tahap awal (<strong>01 BARU s.d 04 PANAS</strong>) bersifat tertutup dan hanya dapat diakses oleh <strong>Sales pemilik lead</strong> serta <strong>Supervisor (SPV)</strong> terkait.<br>
-            • Staf <strong>Customer Service (CS)</strong> baru dapat mengakses prospek setelah masuk tahap <strong>05 FORMULIR (Serah Terima/Handover)</strong> atau jika ditugaskan langsung.
+            @if($isStorage)
+                • Akses langsung ke rute penyimpanan privat ditolak; pastikan symlink publik (<code>php artisan storage:link</code>) sudah terhubung dan file tersedia.<br>
+                • Jika foto masih belum muncul, muat ulang halaman detail kunjungan lalu buka kembali lampirannya.
+            @elseif($isAnalyst)
+                • Role <strong>Data Analyst</strong> dapat melihat seluruh data kunjungan, event, dan rekap analisis sesuai kewenangan monitoring.<br>
+                • Aksi menambah, mengubah, atau menghapus data serta halaman khusus operasional role lain dinonaktifkan karena akun bersifat <strong>read-only</strong>.
+            @elseif($isKunjungan)
+                • Melihat seluruh daftar kunjungan dibuka sesuai kewenangan role masing-masing (Admin &amp; Data Analyst melihat semua; Sales/SPV/HM sesuai tim atau wilayah).<br>
+                • Penambahan, pengeditan, atau penghapusan laporan kunjungan hanya diizinkan bagi petugas berwenang yang relevan.
+            @elseif($isProspek && $roleLower === 'cs')
+                • Sesuai aturan PRD &amp; SOP CRM, prospek tahap awal (<strong>01 BARU s.d 04 PANAS</strong>) bersifat tertutup dan hanya dapat diakses oleh <strong>Sales pemilik lead</strong> serta <strong>Supervisor (SPV)</strong> terkait.<br>
+                • Staf <strong>Customer Service (CS)</strong> baru dapat mengakses prospek setelah masuk tahap <strong>05 FORMULIR (Serah Terima/Handover)</strong> atau jika ditugaskan langsung.
+            @else
+                • Hak akses halaman atau aksi pada CRM dibatasi berdasarkan role akun yang sedang aktif{{ $userRole !== '' ? ' (' . e($userRole) . ')' : '' }}.<br>
+                • Gunakan tombol kembali atau buka Dashboard Utama untuk melanjutkan ke menu yang sesuai dengan kewenangan Anda.
+            @endif
         </div>
 
         <div class="btn-group">
-            <a href="javascript:history.back()" class="btn btn-secondary">
+            <button type="button" onclick="handleBackNavigation()" class="btn btn-secondary" style="border-style: solid;">
                 ← Kembali ke Halaman Sebelumnya
-            </a>
-            <a href="{{ route('dashboard') }}" class="btn btn-primary">
+            </button>
+            <a href="{{ $dashboardUrl }}" class="btn btn-primary">
                 Ke Dashboard Utama
             </a>
         </div>
     </div>
+
+    <script>
+        function handleBackNavigation() {
+            if (window.history.length > 1) {
+                window.history.back();
+                return;
+            }
+            if (document.referrer && document.referrer !== window.location.href) {
+                window.location.href = document.referrer;
+                return;
+            }
+            if (window.opener && !window.opener.closed) {
+                window.close();
+                setTimeout(function () {
+                    window.location.href = @json($dashboardUrl);
+                }, 150);
+                return;
+            }
+            window.location.href = @json($dashboardUrl);
+        }
+    </script>
 </body>
 </html>

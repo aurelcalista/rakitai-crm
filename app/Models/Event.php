@@ -24,9 +24,14 @@ class Event extends Model
         'lokasi',
         'deskripsi',
         'eo_id',
+        'penanggung_jawab_id',
         'status',
         'dokumentasi',
         'absen_peserta',
+        'jumlah_peserta',
+        'jumlah_calon_mahasiswa',
+        'hasil_capaian',
+        'evaluasi_catatan',
         'dosen_id',
         'dosen_pemateri',
         'prodi_id',
@@ -98,7 +103,50 @@ class Event extends Model
         'waktu_mulai' => 'datetime:H:i',
         'waktu_selesai' => 'datetime:H:i',
         'takeover_at' => 'datetime',
+        'jumlah_peserta' => 'integer',
+        'jumlah_calon_mahasiswa' => 'integer',
     ];
+
+    /**
+     * Get the designated person in charge (Penanggung Jawab).
+     */
+    public function penanggungJawab(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'penanggung_jawab_id');
+    }
+
+    /**
+     * Readable label for penanggung jawab.
+     */
+    public function getPenanggungJawabLabelAttribute(): string
+    {
+        if ($this->penanggungJawab) {
+            return $this->penanggungJawab->name;
+        }
+        if ($this->relationLoaded('spvs') && $this->spvs->isNotEmpty()) {
+            return $this->spvs->pluck('name')->implode(', ');
+        }
+        return $this->eo?->name ?? '-';
+    }
+
+    /**
+     * Readable label for executing team (SPVs + Sales).
+     */
+    public function getTimPelaksanaLabelAttribute(): string
+    {
+        $names = [];
+        if ($this->relationLoaded('spvs') && $this->spvs->isNotEmpty()) {
+            foreach ($this->spvs as $spv) {
+                $names[] = $spv->name . ' (SPV)';
+            }
+        }
+        if ($this->relationLoaded('sales') && $this->sales->isNotEmpty()) {
+            foreach ($this->sales as $s) {
+                $names[] = $s->name . ' (Sales)';
+            }
+        }
+        return !empty($names) ? implode(', ', $names) : ($this->penanggung_jawab_label ?: '-');
+    }
 
     /**
      * Get the user who took over the event responsibility.

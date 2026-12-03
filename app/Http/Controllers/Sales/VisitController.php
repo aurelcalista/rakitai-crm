@@ -28,14 +28,17 @@ class VisitController extends Controller
     {
         $user = auth()->user();
 
-        $query = Kunjungan::with(['sales', 'participants', 'sekolah', 'perusahaan', 'prodi', 'dosen', 'event'])
+        $query = Kunjungan::with(['sales', 'user', 'participants', 'prospek', 'sekolah', 'perusahaan', 'prodi', 'dosen', 'event'])
             ->where(function ($q) use ($user) {
                 $q->where('sales_id', $user->id)
+                  ->orWhere('user_id', $user->id)
                   ->orWhereHas('participants', function ($pq) use ($user) {
                       $pq->where('users.id', $user->id);
                   });
             })
-            ->orderBy('tanggal', 'desc');
+            ->orderBy('tanggal', 'desc')
+            ->orderBy('waktu', 'desc')
+            ->orderBy('id', 'desc');
 
         // Optional filter by type
         if ($request->filled('jenis')) {
@@ -47,7 +50,18 @@ class VisitController extends Controller
             }
         }
 
-        $visits = $query->get()->map(fn ($k) => $this->formatKunjungan($k))->toArray();
+        $kunjungans = $query->get();
+        $historyMap = Kunjungan::buildSamePlaceHistoryMap($kunjungans, $user);
+        $visits = $kunjungans->map(function ($k) use ($historyMap) {
+            return array_merge(
+                $this->formatKunjungan($k),
+                $historyMap[$k->id] ?? [
+                    'visit_order'          => 1,
+                    'visit_total_at_place' => 1,
+                    'same_place_visits'    => [],
+                ]
+            );
+        })->toArray();
 
         $sekolahs    = Sekolah::where('status', 'Aktif')->orderBy('nama')->get();
         $perusahaans = Perusahaan::where('status', 'Aktif')->orderBy('nama')->get();
@@ -68,6 +82,8 @@ class VisitController extends Controller
      */
     public function create(Request $request): View
     {
+        $this->authorize('create', Kunjungan::class);
+
         $sekolahs    = Sekolah::where('status', 'Aktif')->orderBy('nama')->get();
         $perusahaans = Perusahaan::where('status', 'Aktif')->orderBy('nama')->get();
         $prodis      = Prodi::where('status', 'Aktif')->orderBy('nama')->get();
@@ -121,6 +137,8 @@ class VisitController extends Controller
      */
     public function store(Request $request): RedirectResponse
     {
+        $this->authorize('create', Kunjungan::class);
+
         $rawParticipants = $request->input('participant_ids', $request->input('cs_participants', []));
         if (!is_array($rawParticipants)) {
             $rawParticipants = !empty($rawParticipants) ? [$rawParticipants] : [];
@@ -361,18 +379,21 @@ class VisitController extends Controller
         $firstProdiId = $prodiIds[0] ?? $validated['prodi_id'] ?? ($event->prodi_id ?? null);
 
         $kunjungan = Kunjungan::create([
+            'prospek_id'               => $request->filled('prospek_id') ? (int) $request->input('prospek_id') : null,
             'nomor'                    => $nomor,
             'tanggal'                  => $validated['tanggal'],
             'waktu'                    => $validated['waktu'] . ':00',
             'sales_id'                 => $user->id,
+            'user_id'                  => $user->id,
             'prodi_id'                 => $firstProdiId,
             'prodi_ids'                => !empty($prodiIds) ? $prodiIds : ($firstProdiId ? [(int)$firstProdiId] : null),
             'jenis'                    => $validated['jenis'],
             'tujuan_id'                => $tujuanId > 0 ? $tujuanId : 0,
-            'tujuan_kunjungan'         => $namaInstitusi,
-            'hasil'                    => 'Kunjungan ' . $validated['jenis'] . ' — ' . $namaInstitusi,
+            'tujuan_kunjungan'         => $request->input('tujuan_kunjungan') ?: $namaInstitusi,
+            'hasil'                    => $request->input('hasil') ?: ('Kunjungan ' . $validated['jenis'] . ' — ' . $namaInstitusi),
             'catatan'                  => $validated['catatan'] ?? null,
             'status'                   => $geoResult['status'],
+            'status_tindak_lanjut'     => $request->input('status_tindak_lanjut') ?: 'Perlu Tindak Lanjut',
             'status_lokasi'            => $geoResult['status_lokasi'],
             'status_verifikasi'        => $geoResult['status_verifikasi'],
             'jarak_meter'              => $geoResult['distance_meters'],
@@ -387,6 +408,7 @@ class VisitController extends Controller
             // event_id: diisi untuk Alur 1, NULL untuk Alur 2
             'event_id'                 => $validated['event_id'] ?? null,
             'pic_name'                 => $validated['pic_name'] ?? '-',
+            'pihak_ditemui'            => $request->input('pihak_ditemui') ?: ($validated['pic_name'] ?? '-'),
             'pic_whatsapp'             => \App\Support\WhatsAppHelper::formatForDatabase($validated['pic_whatsapp'] ?? null) ?? '-',
             'foto_path'                => $fotoPath,
             'lat'                      => $validated['lat'],
@@ -516,8 +538,11 @@ class VisitController extends Controller
     {
         $this->authorize('view', $kunjungan);
 
-        $kunjungan->load(['sales', 'participants', 'sekolah', 'perusahaan', 'prodi', 'dosen', 'event']);
-        $visit = $this->formatKunjungan($kunjungan);
+        $kunjungan->load(['sales', 'user', 'participants', 'prospek', 'sekolah', 'perusahaan', 'prodi', 'dosen', 'event']);
+        $visit = array_merge(
+            $this->formatKunjungan($kunjungan),
+            Kunjungan::getSamePlaceHistoryForVisit($kunjungan, auth()->user())
+        );
         return view('kunjungan.show', compact('visit'));
     }
 
@@ -670,6 +695,7 @@ class VisitController extends Controller
         }
 
         $photoUrl = $k->foto_path ? Storage::url($k->foto_path) : null;
+        $officer = $k->petugas_user;
 
         $user = auth()->user();
         $isCreator = $user ? ((int) $k->sales_id === (int) $user->id) : false;
@@ -682,14 +708,17 @@ class VisitController extends Controller
 
         return [
             'id'                       => $k->id,
+            'prospek_id'               => $k->prospek_id,
             'name'                     => $k->nama_institusi ?? $k->tujuan_kunjungan ?? '-',
             'type'                     => $k->jenis ?? '-',
-            'pic'                      => $k->pic_name ?? '-',
+            'pic'                      => $k->pihak_ditemui ?? $k->pic_name ?? '-',
             'whatsapp'                 => $k->pic_whatsapp ?? '-',
-            'sales'                    => $k->sales ? $k->sales->name : '-',
-            'creator_id'               => $k->sales_id,
-            'creator_name'             => $k->sales ? $k->sales->name : '-',
-            'creator_role'             => $k->sales ? $k->sales->role : '-',
+            'sales'                    => $officer ? $officer->name : '-',
+            'petugas_id'               => $k->user_id ?? $k->sales_id,
+            'petugas_role'             => $officer?->role ?? '-',
+            'creator_id'               => $k->sales_id ?? $k->user_id,
+            'creator_name'             => $k->sales ? $k->sales->name : ($officer ? $officer->name : '-'),
+            'creator_role'             => $k->sales ? $k->sales->role : ($officer?->role ?? '-'),
             'is_creator'               => $isCreator,
             'is_shared'                => !$isCreator && $isParticipant,
             'participants'             => $participantsList,
@@ -732,6 +761,8 @@ class VisitController extends Controller
             'potensi_s2'               => $k->potensi_s2 ?? '-',
             'potensi_csr'              => $k->potensi_csr ?? '-',
             'created_at'               => $k->created_at ? $k->created_at->format('d M Y, H:i') : '-',
+            'can_update'               => auth()->check() ? auth()->user()->can('update', $k) : false,
+            'can_delete'               => auth()->check() ? auth()->user()->can('delete', $k) : false,
         ];
     }
 }

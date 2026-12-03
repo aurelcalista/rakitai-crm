@@ -350,6 +350,9 @@
                     @endif
                 </div>
 
+                <!-- KARTU RIWAYAT KUNJUNGAN & KUNJUNGAN LANJUTAN -->
+                @include('prospek._kunjungan_history')
+
                 <!-- KARTU RIWAYAT FOLLOW-UP -->
                 <div class="crm-card bg-white p-6 space-y-4">
                     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">

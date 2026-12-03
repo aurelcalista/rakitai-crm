@@ -12,6 +12,7 @@ use App\Models\Perusahaan;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use App\Notifications\EventNotification;
 use App\Services\EventAssignmentService;
 use App\Services\GoogleCalendarService;
@@ -113,6 +114,13 @@ class EventController extends Controller
             'alamat'         => 'nullable|string|max:500',
             'pic_name'       => 'nullable|string|max:255',
             'pic_whatsapp'   => ['nullable', 'string', 'max:25', new \App\Rules\IndonesianWhatsApp(allowEmpty: true)],
+            'penanggung_jawab_id'    => 'nullable|exists:users,id',
+            'status'                 => 'nullable|string|in:Scheduled,Rencana,Sedang Berjalan,Selesai,Completed,Cancelled,Batal',
+            'jumlah_peserta'         => 'nullable|integer|min:0|max:1000000',
+            'jumlah_calon_mahasiswa' => 'nullable|integer|min:0|max:1000000',
+            'hasil_capaian'          => 'nullable|string|max:5000',
+            'evaluasi_catatan'       => 'nullable|string|max:5000',
+            'dokumentasi'            => 'nullable|file|mimes:jpg,jpeg,png,pdf|max:5120',
         ], [
             'waktu_selesai.after'  => 'Waktu selesai harus setelah waktu mulai.',
             'sales.*.exists'       => 'User yang ditugaskan tidak valid.',
@@ -162,6 +170,11 @@ class EventController extends Controller
         }
 
         DB::transaction(function () use ($request, $assignedUserIds) {
+            $dokumentasiPath = null;
+            if ($request->hasFile('dokumentasi') && $request->file('dokumentasi')->isValid()) {
+                $dokumentasiPath = $request->file('dokumentasi')->store('events/dokumentasi', 'public');
+            }
+
             $event = Event::create([
                 'name'            => $request->name,
                 'nama'            => $request->name,
@@ -174,7 +187,13 @@ class EventController extends Controller
                 'lokasi'          => $request->lokasi,
                 'deskripsi'       => $request->deskripsi,
                 'eo_id'           => Auth::id(),
-                'status'          => 'Scheduled',
+                'penanggung_jawab_id'    => $request->input('penanggung_jawab_id') ?: ($assignedUserIds[0] ?? Auth::id()),
+                'status'                 => $request->input('status') ?: 'Scheduled',
+                'jumlah_peserta'         => (int) $request->input('jumlah_peserta', 0),
+                'jumlah_calon_mahasiswa' => (int) $request->input('jumlah_calon_mahasiswa', 0),
+                'hasil_capaian'          => $request->input('hasil_capaian'),
+                'evaluasi_catatan'       => $request->input('evaluasi_catatan'),
+                'dokumentasi'            => $dokumentasiPath,
                 'dosen_id'        => $request->dosen_id,
                 'dosen_pemateri'  => $request->dosen_pemateri,
                 'prodi_id'        => $request->prodi_id,
@@ -259,6 +278,10 @@ class EventController extends Controller
             }
         });
 
+        if ($request->input('redirect_to') === 'rekap') {
+            return redirect()->route('events.rekap.index')->with('success', 'Event berhasil dibuat.');
+        }
+
         return redirect()->route('eo.events.index')->with('success', 'Event berhasil dibuat.');
     }
 
@@ -290,6 +313,13 @@ class EventController extends Controller
             'alamat'         => 'nullable|string|max:500',
             'pic_name'       => 'nullable|string|max:255',
             'pic_whatsapp'   => ['nullable', 'string', 'max:25', new \App\Rules\IndonesianWhatsApp(allowEmpty: true)],
+            'penanggung_jawab_id'    => 'nullable|exists:users,id',
+            'status'                 => 'nullable|string|in:Scheduled,Rencana,Sedang Berjalan,Selesai,Completed,Cancelled,Batal',
+            'jumlah_peserta'         => 'nullable|integer|min:0|max:1000000',
+            'jumlah_calon_mahasiswa' => 'nullable|integer|min:0|max:1000000',
+            'hasil_capaian'          => 'nullable|string|max:5000',
+            'evaluasi_catatan'       => 'nullable|string|max:5000',
+            'dokumentasi'            => 'nullable|file|mimes:jpg,jpeg,png,pdf|max:5120',
         ], [
             'waktu_selesai.after'  => 'Waktu selesai harus setelah waktu mulai.',
             'sales.*.exists'       => 'User yang ditugaskan tidak valid.',
@@ -346,7 +376,7 @@ class EventController extends Controller
                              $oldStart->format('H:i') !== $request->waktu_mulai ||
                              $oldEnd->format('H:i') !== $request->waktu_selesai;
 
-            $event->update([
+            $updatePayload = [
                 'name'            => $request->name,
                 'nama'            => $request->name,
                 'type_id'         => $request->type_id,
@@ -367,7 +397,34 @@ class EventController extends Controller
                 'alamat'          => $request->alamat,
                 'pic_name'        => $request->pic_name,
                 'pic_whatsapp'    => \App\Support\WhatsAppHelper::formatForDatabase($request->pic_whatsapp),
-            ]);
+            ];
+
+            if ($request->filled('penanggung_jawab_id')) {
+                $updatePayload['penanggung_jawab_id'] = $request->input('penanggung_jawab_id');
+            }
+            if ($request->filled('status')) {
+                $updatePayload['status'] = $request->input('status');
+            }
+            if ($request->has('jumlah_peserta')) {
+                $updatePayload['jumlah_peserta'] = (int) $request->input('jumlah_peserta', 0);
+            }
+            if ($request->has('jumlah_calon_mahasiswa')) {
+                $updatePayload['jumlah_calon_mahasiswa'] = (int) $request->input('jumlah_calon_mahasiswa', 0);
+            }
+            if ($request->has('hasil_capaian')) {
+                $updatePayload['hasil_capaian'] = $request->input('hasil_capaian');
+            }
+            if ($request->has('evaluasi_catatan')) {
+                $updatePayload['evaluasi_catatan'] = $request->input('evaluasi_catatan');
+            }
+            if ($request->hasFile('dokumentasi') && $request->file('dokumentasi')->isValid()) {
+                if ($event->dokumentasi) {
+                    Storage::disk('public')->delete($event->dokumentasi);
+                }
+                $updatePayload['dokumentasi'] = $request->file('dokumentasi')->store('events/dokumentasi', 'public');
+            }
+
+            $event->update($updatePayload);
 
             $oldSpvs = $event->spvs->pluck('id')->toArray();
             $newSpvs = $assignedUserIds !== null ? $assignedUserIds : $oldSpvs;
@@ -496,6 +553,10 @@ class EventController extends Controller
             }
         });
 
+        if ($request->input('redirect_to') === 'rekap') {
+            return redirect()->route('events.rekap.index')->with('success', 'Event berhasil diperbarui.');
+        }
+
         return redirect()->route('eo.events.index')->with('success', 'Event berhasil diperbarui.');
     }
 
@@ -512,11 +573,19 @@ class EventController extends Controller
             $this->calendarService->removeSalesEvent($event, $salesUser);
         }
 
+        if ($event->dokumentasi) {
+            Storage::disk('public')->delete($event->dokumentasi);
+        }
+
         $event->spvs()->detach();
         $event->sales()->detach();
 
         $event->delete();
         
+        if (request()->input('redirect_to') === 'rekap') {
+            return redirect()->route('events.rekap.index')->with('success', 'Event berhasil dibatalkan/dihapus.');
+        }
+
         return redirect()->route('eo.events.index')->with('success', 'Event berhasil dibatalkan/dihapus.');
     }
 }

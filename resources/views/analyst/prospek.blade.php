@@ -464,9 +464,9 @@
                                             {{ strtoupper(substr(($p->pic && $p->pic !== '-') ? $p->pic : $p->name, 0, 2)) }}
                                         </div>
                                         <div class="min-w-0">
-                                            <div class="font-extrabold text-slate-900 leading-snug">
+                                            <a href="{{ route('prospek.show', $p->id) }}" class="font-extrabold text-slate-900 hover:text-sky-700 hover:underline leading-snug block">
                                                 {{ ($p->pic && $p->pic !== '-') ? $p->pic : $p->name }}
-                                            </div>
+                                            </a>
                                             @if($p->pic && $p->pic !== '-' && $p->pic !== $p->name)
                                                 <div class="text-[10px] text-slate-400 font-normal truncate max-w-[160px]">{{ $p->name }}</div>
                                             @endif

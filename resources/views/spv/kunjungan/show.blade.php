@@ -198,6 +198,8 @@
 
         </div>
 
+        @include('kunjungan._same_place_history')
+
         <!-- MODAL EDIT KUNJUNGAN -->
         <div 
             x-show="modalEdit" 

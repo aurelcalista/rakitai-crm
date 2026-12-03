@@ -451,7 +451,7 @@ class CrmController extends Controller
      * Format a Kunjungan model to the array expected by kunjungan/index.blade.php.
      * Blade expects: id, name, type, pic, sales, date, time, address, potential, photo, notes
      */
-    private function formatKunjunganForBlade(\App\Models\Kunjungan $k): array
+    private function formatKunjunganForBlade(\App\Models\Kunjungan $k, ?\App\Models\User $viewer = null): array
     {
         // Determine potential text based on visit type
         $potential = '-';
@@ -471,8 +471,10 @@ class CrmController extends Controller
             ? \Illuminate\Support\Facades\Storage::url($k->foto_path)
             : null;
 
-        $user = auth()->user();
-        $isCreator = $user ? ((int) $k->sales_id === (int) $user->id) : false;
+        $officer = $k->petugas_user;
+        $user = $viewer ?? auth()->user();
+        $creator = $k->sales ?? $officer;
+        $isCreator = $user ? ((int) ($k->sales_id ?? $k->user_id) === (int) $user->id) : false;
         $isParticipant = $user ? $k->participants->contains('id', $user->id) : false;
         $participantsList = $k->participants->map(fn ($p) => [
             'id' => $p->id,
@@ -482,14 +484,17 @@ class CrmController extends Controller
 
         return [
             'id'        => $k->id,
+            'prospek_id' => $k->prospek_id,
             'name'      => $k->nama_institusi ?? $k->tujuan_kunjungan ?? '-',
             'type'      => $k->jenis ?? '-',
-            'pic'       => $k->pic_name ?? '-',
+            'pic'       => $k->pihak_ditemui ?? $k->pic_name ?? '-',
             'whatsapp'  => $k->pic_whatsapp ?? '-',
-            'sales'     => $k->sales ? $k->sales->name : '-',
-            'creator_id'               => $k->sales_id,
-            'creator_name'             => $k->sales ? $k->sales->name : '-',
-            'creator_role'             => $k->sales ? $k->sales->role : '-',
+            'sales'                    => $officer ? $officer->name : '-',
+            'petugas_id'               => $k->user_id ?? $k->sales_id,
+            'petugas_role'             => $officer?->role ?? '-',
+            'creator_id'               => $k->sales_id ?? $k->user_id,
+            'creator_name'             => $creator ? $creator->name : '-',
+            'creator_role'             => $creator ? $creator->role : '-',
             'is_creator'               => $isCreator,
             'is_shared'                => !$isCreator && $isParticipant,
             'participants'             => $participantsList,
@@ -504,6 +509,9 @@ class CrmController extends Controller
             'photo'     => $photoUrl,
             'notes'     => $k->catatan ?? $k->hasil ?? '-',
             'status'    => $k->status ?? 'Selesai',
+            'status_tindak_lanjut' => $k->status_tindak_lanjut ?? 'Perlu Tindak Lanjut',
+            'can_update' => $viewer ? $viewer->can('update', $k) : false,
+            'can_delete' => $viewer ? $viewer->can('delete', $k) : false,
             // Type-specific details
             'potensi_mahasiswa'     => $k->potensi_mahasiswa ?? $k->potensi_beasiswa ?? '-',
             'detail_potensi_mahasiswa' => $k->detail_potensi_mahasiswa ?? $k->detail_beasiswa ?? '-',
@@ -2118,6 +2126,8 @@ class CrmController extends Controller
     {
         $prospectRaw = Prospek::with(['sales', 'cs', 'owner', 'takeoverBy', 'sekolah.wilayah', 'wilayah', 'perusahaan', 'prodi', 'latestFollowUp.user', 'followUps' => function($q) {
             $q->orderBy('tanggal', 'desc')->orderBy('id', 'desc')->with('user');
+        }, 'kunjungans' => function($q) {
+            $q->orderBy('tanggal', 'desc')->orderBy('waktu', 'desc')->orderBy('id', 'desc')->with(['user', 'sales']);
         }, 'timelines' => function($q) {
             $q->orderBy('time', 'desc')->with('user');
         }, 'transaksis' => function($q) {
@@ -2256,9 +2266,10 @@ class CrmController extends Controller
 
         $prospekModel = $prospectRaw;
         $followUps = $prospectRaw->followUps;
+        $kunjunganMonitoring = \App\Models\Kunjungan::formatProspekVisitHistory($prospectRaw, $user);
 
         return view('prospek.show', compact(
-            'prospect', 'allStages', 'salesTeam', 'csTeam', 'prospectRaw', 'prospekModel', 'transaksis', 'followUps',
+            'prospect', 'allStages', 'salesTeam', 'csTeam', 'prospectRaw', 'prospekModel', 'transaksis', 'followUps', 'kunjunganMonitoring',
             'sekolahsList', 'perusahaansList', 'prodisList', 'gelombangList', 'sumberProspekList', 'kategoriProspekList',
             'kategoriSekolahList', 'wilayahKabupatenList', 'tahunAkademiksList',
             'lostReasons', 'metodeOptions', 'isHandler',
@@ -2742,23 +2753,46 @@ class CrmController extends Controller
     public function kunjunganIndex(): View
     {
         $user = auth()->user();
-        $query = \App\Models\Kunjungan::with(['sales', 'participants'])
-            ->orderBy('tanggal', 'desc');
+        \Illuminate\Support\Facades\Gate::authorize('viewAny', \App\Models\Kunjungan::class);
+
+        $query = \App\Models\Kunjungan::with(['sales', 'user', 'participants', 'prospek', 'dosen'])
+            ->orderBy('tanggal', 'desc')
+            ->orderBy('id', 'desc');
 
         if ($user) {
             $role = strtolower($user->role);
             if ($role === 'sales') {
-                $query->where('sales_id', $user->id);
+                $query->where(function ($q) use ($user) {
+                    $q->where('user_id', $user->id)
+                      ->orWhere('sales_id', $user->id);
+                });
             } elseif ($role === 'cs') {
                 $query->where(function ($q) use ($user) {
-                    $q->where('sales_id', $user->id)
+                    $q->where('user_id', $user->id)
+                      ->orWhere('sales_id', $user->id)
                       ->orWhereHas('participants', function ($pq) use ($user) {
                           $pq->where('users.id', $user->id);
-                      });
+                      })
+                      ->orWhereNotNull('prospek_id');
                 });
             } elseif ($role === 'spv') {
-                $salesIds = $user->teamMemberIds();
-                $query->whereIn('sales_id', $salesIds);
+                $salesIds = array_unique(array_merge([$user->id], $user->teamMemberIds()));
+                $query->where(function ($q) use ($salesIds) {
+                    $q->whereIn('sales_id', $salesIds)
+                      ->orWhereIn('user_id', $salesIds);
+                });
+            } elseif ($role === 'hm' && $user->wilayah_id) {
+                $hmIds = array_unique(array_merge([$user->id], $user->hmMemberIds()));
+                $query->where(function ($q) use ($hmIds) {
+                    $q->whereIn('sales_id', $hmIds)
+                      ->orWhereIn('user_id', $hmIds);
+                });
+            } elseif ($role === 'eo') {
+                $query->where(function ($q) use ($user) {
+                    $q->where('user_id', $user->id)
+                      ->orWhere('sales_id', $user->id)
+                      ->orWhereNotNull('prospek_id');
+                });
             }
         }
 
@@ -2771,13 +2805,46 @@ class CrmController extends Controller
             }
         }
 
-        $visits = $query->get()->map(fn ($k) => $this->formatKunjunganForBlade($k))->toArray();
+        if (request()->filled('petugas_id') && request('petugas_id') !== 'all') {
+            $petugasId = (int) request('petugas_id');
+            $query->where(function ($q) use ($petugasId) {
+                $q->where('user_id', $petugasId)
+                  ->orWhere('sales_id', $petugasId);
+            });
+        }
+
+        if (request()->filled('status_tindak_lanjut') && request('status_tindak_lanjut') !== 'all') {
+            $query->where('status_tindak_lanjut', request('status_tindak_lanjut'));
+        }
+
+        if (request()->filled('start_date')) {
+            $query->whereDate('tanggal', '>=', request('start_date'));
+        }
+        if (request()->filled('end_date')) {
+            $query->whereDate('tanggal', '<=', request('end_date'));
+        }
+
+        $kunjungans = $query->get();
+        $historyMap = \App\Models\Kunjungan::buildSamePlaceHistoryMap($kunjungans, $user);
+
+        $visits = $kunjungans->map(function ($k) use ($user, $historyMap) {
+            return array_merge(
+                $this->formatKunjunganForBlade($k, $user),
+                $historyMap[$k->id] ?? [
+                    'visit_order'          => 1,
+                    'visit_total_at_place' => 1,
+                    'same_place_visits'    => [],
+                ]
+            );
+        })->toArray();
 
         return view('kunjungan.index', compact('visits'));
     }
 
     public function kunjunganStore(Request $request)
     {
+        \Illuminate\Support\Facades\Gate::authorize('create', \App\Models\Kunjungan::class);
+
         $user = auth()->user();
 
         $rawParticipants = $request->input('participant_ids', $request->input('cs_participants', []));
@@ -2899,25 +2966,26 @@ class CrmController extends Controller
             $tujuanId = $request->perusahaan_id;
         }
 
-        $salesId = $request->input('sales_id');
-        if (empty($salesId) || $user->role === 'Sales') {
-            $salesId = $user->id;
-        }
+        // Petugas selalu diambil dari user yang login di sisi server, bukan dari input form
+        $salesId = $user->id;
 
         $activeTa = \App\Models\TahunAkademik::getAktif();
 
         $kunjungan = \App\Models\Kunjungan::create([
-            'nomor'                 => 'KNJ-' . ($salesId ?? 1) . '-' . now()->format('YmdHis'),
+            'prospek_id'            => $request->filled('prospek_id') ? (int) $request->prospek_id : null,
+            'nomor'                 => 'KNJ-' . $salesId . '-' . now()->format('YmdHis') . '-' . strtoupper(\Illuminate\Support\Str::random(4)),
             'tanggal'               => $request->tanggal,
             'waktu'                 => $request->input('waktu', now()->format('H:i:s')),
             'sales_id'              => $salesId,
+            'user_id'               => $user->id,
             'prodi_id'              => $request->input('prodi_id') ?? \App\Models\Prodi::first()?->id ?? 1,
             'jenis'                 => $request->jenis,
             'tujuan_id'             => $tujuanId,
-            'tujuan_kunjungan'      => $request->nama_institusi,
-            'hasil'                 => 'Kunjungan ' . $request->jenis . ' — ' . $request->nama_institusi,
+            'tujuan_kunjungan'      => $request->input('tujuan_kunjungan') ?: $request->nama_institusi,
+            'hasil'                 => $request->input('hasil') ?: ('Kunjungan ' . $request->jenis . ' — ' . $request->nama_institusi),
             'catatan'               => $request->catatan,
             'status'                => 'Selesai',
+            'status_tindak_lanjut'  => $request->input('status_tindak_lanjut') ?: 'Perlu Tindak Lanjut',
             'status_verifikasi'     => 'Valid',
             'is_verified'           => true,
             'academic_year_id'      => $activeTa?->id,
@@ -2925,6 +2993,7 @@ class CrmController extends Controller
             'alamat'                => $request->alamat,
             'lokasi_penugasan'      => $request->lokasi_penugasan,
             'pic_name'              => $request->pic_name,
+            'pihak_ditemui'         => $request->input('pihak_ditemui') ?: $request->pic_name,
             'pic_whatsapp'          => $request->pic_whatsapp,
             'foto_path'             => $fotoPath,
             'lat'                   => $request->input('lat'),
