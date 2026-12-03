@@ -365,7 +365,7 @@
                             </div>
                             <div>
                                 <label class="block text-xs font-semibold text-slate-700 mb-1">Nomor HP *</label>
-                                <input type="tel" name="phone" value="{{ old('phone') }}" required placeholder="Masukkan Nomor HP ..." class="w-full text-xs px-3.5 py-2.5 rounded-xl border {{ $errors->has('phone') && !old('_method') ? 'border-rose-400 bg-rose-50/30' : 'border-slate-200' }} focus:ring-2 focus:ring-purple-200 focus:border-purple-400 outline-none">
+                                <input type="number" name="phone" value="{{ old('phone') }}" required placeholder="Masukkan Nomor HP ..." class="w-full text-xs px-3.5 py-2.5 rounded-xl border {{ $errors->has('phone') && !old('_method') ? 'border-rose-400 bg-rose-50/30' : 'border-slate-200' }} focus:ring-2 focus:ring-purple-200 focus:border-purple-400 outline-none">
                                 @if(!old('_method'))
                                     @error('phone')
                                         <p class="text-[11px] text-rose-600 mt-1 font-medium">{{ $message }}</p>
@@ -485,7 +485,7 @@
                             </div>
                             <div>
                                 <label class="block text-xs font-semibold text-slate-700 mb-1">Nomor HP</label>
-                                <input type="tel" name="phone" :value="selectedUser ? selectedUser.phone : ''" class="w-full text-xs px-3.5 py-2.5 rounded-xl border border-slate-200 focus:ring-2 focus:ring-purple-200 outline-none">
+                                <input type="number" name="phone" :value="selectedUser ? selectedUser.phone : ''" class="w-full text-xs px-3.5 py-2.5 rounded-xl border border-slate-200 focus:ring-2 focus:ring-purple-200 outline-none">
                             </div>
                         </div>
                         <div class="grid grid-cols-2 gap-3">

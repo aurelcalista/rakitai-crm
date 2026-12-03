@@ -19,6 +19,7 @@ Route::middleware('guest')->group(function () {
     Route::get('/login', [CrmController::class, 'login'])->name('login');
     Route::post('/login', [AuthController::class, 'login']);
     Route::get('/register', [AuthController::class, 'showRegisterForm'])->name('register');
+    Route::get('/register/{agent}', [\App\Http\Controllers\Pmb\CamabaAuthController::class, 'showRegisterForm'])->where('agent', '[a-zA-Z0-9_\-]+');
     Route::post('/register', [AuthController::class, 'register']);
 });
 
@@ -35,6 +36,87 @@ Route::post('/presensi-corporate', [\App\Http\Controllers\QuickContactController
 Route::get('/presensi-corporate/terima-kasih', [\App\Http\Controllers\QuickContactController::class, 'terimaKasihCorporate'])->name('kontak-cepat.terima-kasih-corporate');
 
 Route::get('/presensi/terima-kasih', [\App\Http\Controllers\QuickContactController::class, 'terimaKasih'])->name('kontak-cepat.terima-kasih');
+
+// ──────────────────────────────────────────────────────────────────
+// PMB Online Payment & Midtrans Webhook (Public / CAMABA)
+// ──────────────────────────────────────────────────────────────────
+Route::prefix('pmb')->name('pmb.')->group(function () {
+    // Portal PMB Publik
+    Route::get('/portal', [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'landing'])->name('portal');
+    Route::get('/bantuan', [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'bantuan'])->name('bantuan');
+
+    // Autentikasi CAMABA (Tamu / Guest)
+    Route::middleware('guest')->group(function () {
+        Route::get('/login',            [\App\Http\Controllers\Pmb\CamabaAuthController::class, 'showLoginForm'])->name('login');
+        Route::post('/login',           [\App\Http\Controllers\Pmb\CamabaAuthController::class, 'login'])->name('login.post');
+        Route::post('/login/otp/send',  [\App\Http\Controllers\Pmb\CamabaAuthController::class, 'sendOtp'])->middleware('throttle:30,1')->name('login.otp.send');
+        Route::post('/login/otp/verify',[\App\Http\Controllers\Pmb\CamabaAuthController::class, 'verifyOtp'])->middleware('throttle:30,1')->name('login.otp.verify');
+        Route::get('/register',         [\App\Http\Controllers\Pmb\CamabaAuthController::class, 'showRegisterForm'])->name('register');
+        Route::get('/register/{agent}', [\App\Http\Controllers\Pmb\CamabaAuthController::class, 'showRegisterForm'])->where('agent', '[a-zA-Z0-9_\-]+')->name('register.agent');
+        Route::post('/register',        [\App\Http\Controllers\Pmb\CamabaAuthController::class, 'register'])->name('register.post');
+    });
+
+    // Logout CAMABA
+    Route::post('/logout', [\App\Http\Controllers\Pmb\CamabaAuthController::class, 'logout'])->name('logout');
+
+    // Webhook Notification Endpoint (Midtrans IPN)
+    Route::post('/midtrans/notification', [\App\Http\Controllers\Pmb\MidtransWebhookController::class, 'handleNotification'])->name('midtrans.notification');
+
+    // Halaman Pembayaran CAMABA & Status Transaksi
+    Route::get('/bayar/{order_id}', [\App\Http\Controllers\Pmb\MidtransPaymentController::class, 'showPaymentPage'])->name('bayar');
+    Route::get('/pembayaran/status/{order_id}', [\App\Http\Controllers\Pmb\MidtransPaymentController::class, 'status'])->name('pembayaran.status');
+    Route::post('/checkout/{prospekId?}', [\App\Http\Controllers\Pmb\MidtransPaymentController::class, 'checkout'])->name('checkout');
+
+    // Portal Akun CAMABA (Khusus Calon Mahasiswa yang Terautentikasi)
+    Route::middleware(['auth', 'role:Camaba'])->prefix('akun')->name('akun.')->group(function () {
+        Route::get('/dashboard', [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'dashboard'])->name('dashboard');
+        Route::get('/katalog',   [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'katalog'])->name('katalog');
+        Route::get('/status',    [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'status'])->name('status');
+        Route::get('/profil',            [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'profile'])->name('profil');
+        Route::put('/profil',            [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'updateProfile'])->name('profil.update');
+        Route::put('/profil/password',   [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'updatePassword'])->name('profil.password');
+        Route::get('/form-pendaftaran',  [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'formPendaftaran'])->name('form-pendaftaran');
+        Route::post('/form-pendaftaran', [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'updateFormPendaftaran'])->name('form-pendaftaran.update');
+        Route::put('/form-pendaftaran',  [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'updateFormPendaftaran'])->name('form-pendaftaran.put');
+        Route::get('/ujian',     [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'ujian'])->name('ujian');
+        Route::get('/bayar',     [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'bayar'])->name('bayar');
+        Route::get('/pembayaran', [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'bayar'])->name('pembayaran');
+        Route::post('/voucher/apply', [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'applyVoucher'])->name('voucher.apply');
+        Route::post('/voucher/remove', [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'removeVoucher'])->name('voucher.remove');
+        Route::get('/bantuan',   [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'bantuan'])->name('bantuan');
+
+        // Upload Dokumen Persyaratan CAMABA
+        Route::get('/upload-dokumen',           [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'uploadDokumen'])->name('upload-dokumen');
+        Route::post('/upload-dokumen',          [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'storeDokumen'])->name('upload-dokumen.store');
+        Route::post('/upload-dokumen/batch',    [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'storeDokumenBatch'])->name('upload-dokumen.batch');
+        Route::get('/dokumen/template/{type?}', [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'downloadTemplateDokumen'])->name('dokumen.template');
+        Route::get('/dokumen/{type}/view',      [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'viewDokumen'])->name('dokumen.view');
+        Route::delete('/dokumen/{type}',        [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'deleteDokumen'])->name('dokumen.delete');
+    });
+
+    // Alias redirect for user/pembayaran and user/upload-dokumen
+    Route::get('/user/pembayaran', function () {
+        return redirect()->route('pmb.akun.bayar');
+    });
+    Route::get('/user/upload-dokumen', function () {
+        return redirect()->route('pmb.akun.upload-dokumen');
+    });
+    Route::get('/katalog', function () {
+        return redirect()->route('pmb.akun.katalog');
+    })->middleware(['auth', 'role:Camaba']);
+});
+
+Route::get('/user/pembayaran', function () {
+    return redirect()->route('pmb.akun.bayar');
+});
+
+Route::get('/user/upload-dokumen', function () {
+    return redirect()->route('pmb.akun.upload-dokumen');
+});
+
+Route::get('/katalog', function () {
+    return redirect()->route('pmb.akun.katalog');
+})->middleware(['auth', 'role:Camaba']);
 
 // ──────────────────────────────────────────────────────────────────
 // Authenticated Routes (all roles)
@@ -63,6 +145,9 @@ Route::middleware('auth')->group(function () {
     // Unified role dashboard dispatcher
     Route::get('/dashboard', function () {
         $role = strtolower(auth()->user()->role ?? 'sales');
+        if ($role === 'camaba') {
+            return redirect()->route('pmb.akun.dashboard');
+        }
         if (in_array($role, ['data analyst', 'data-analyst', 'analyst'])) {
             return redirect()->route('dashboard.data-analyst');
         }
@@ -71,14 +156,14 @@ Route::middleware('auth')->group(function () {
 
     // Role-specific dashboard entry points
     Route::prefix('dashboard')->group(function () {
-        Route::get('/sales',        [\App\Http\Controllers\Sales\DashboardController::class, 'index'])->name('dashboard.sales');
-        Route::get('/cs',           [CrmController::class, 'dashboardCs'])->name('dashboard.cs');
-        Route::get('/spv',          [\App\Http\Controllers\Spv\DashboardController::class, 'index'])->name('dashboard.spv');
-        Route::get('/hm',           [CrmController::class, 'dashboardHm'])->name('dashboard.hm');
-        Route::get('/admin',        [\App\Http\Controllers\Admin\AdminDashboardController::class, 'index'])->name('dashboard.admin');
-        Route::get('/eo',           [\App\Http\Controllers\Eo\DashboardController::class, 'index'])->name('dashboard.eo');
-        Route::get('/data-analyst', [\App\Http\Controllers\Analyst\DataAnalystController::class, 'index'])->name('dashboard.data-analyst');
-        Route::get('/data analyst', [\App\Http\Controllers\Analyst\DataAnalystController::class, 'index'])->name('dashboard.data analyst');
+        Route::middleware('role:Sales')->get('/sales',        [\App\Http\Controllers\Sales\DashboardController::class, 'index'])->name('dashboard.sales');
+        Route::middleware('role:CS')->get('/cs',              [CrmController::class, 'dashboardCs'])->name('dashboard.cs');
+        Route::middleware('role:SPV')->get('/spv',            [\App\Http\Controllers\Spv\DashboardController::class, 'index'])->name('dashboard.spv');
+        Route::middleware('role:HM')->get('/hm',              [CrmController::class, 'dashboardHm'])->name('dashboard.hm');
+        Route::middleware('role:Admin')->get('/admin',        [\App\Http\Controllers\Admin\AdminDashboardController::class, 'index'])->name('dashboard.admin');
+        Route::middleware('role:EO')->get('/eo',              [\App\Http\Controllers\Eo\DashboardController::class, 'index'])->name('dashboard.eo');
+        Route::middleware('role:Data Analyst')->get('/data-analyst', [\App\Http\Controllers\Analyst\DataAnalystController::class, 'index'])->name('dashboard.data-analyst');
+        Route::middleware('role:Data Analyst')->get('/data analyst', [\App\Http\Controllers\Analyst\DataAnalystController::class, 'index'])->name('dashboard.data analyst');
     });
 
     // ──────────────────────────────────────────────────────────────
@@ -269,14 +354,21 @@ Route::middleware('auth')->group(function () {
         ]);
         Route::resource('wilayah',     \App\Http\Controllers\Admin\AdminWilayahController::class, $except);
         Route::resource('sekolah',     \App\Http\Controllers\Admin\AdminSekolahController::class, $except);
+
+        // Master Fakultas (Admin Prodi)
+        Route::post('prodi/fakultas',        [\App\Http\Controllers\Admin\AdminProdiController::class, 'storeFakultas'])->name('prodi.fakultas.store');
+        Route::put('prodi/fakultas/{id}',    [\App\Http\Controllers\Admin\AdminProdiController::class, 'updateFakultas'])->name('prodi.fakultas.update');
+        Route::delete('prodi/fakultas/{id}', [\App\Http\Controllers\Admin\AdminProdiController::class, 'destroyFakultas'])->name('prodi.fakultas.destroy');
+
         Route::resource('prodi',       \App\Http\Controllers\Admin\AdminProdiController::class, $except);
         Route::resource('perusahaan',  \App\Http\Controllers\Admin\AdminPerusahaanController::class, $except);
         Route::resource('events',      \App\Http\Controllers\Admin\AdminEventController::class)->except(['create', 'edit']);
         Route::resource('event-types', \App\Http\Controllers\Admin\AdminEventTypeController::class)->except(['create', 'show', 'edit']);
 
-        Route::post('tahun-akademik',                          [\App\Http\Controllers\Admin\AdminMasterDataController::class, 'storeTahunAkademik'])->name('tahun-akademik.store');
-        Route::post('tahun-akademik/{tahunAkademik}/activate', [\App\Http\Controllers\Admin\AdminMasterDataController::class, 'activateTahunAkademik'])->name('tahun-akademik.activate');
-        Route::delete('tahun-akademik/{tahunAkademik}',        [\App\Http\Controllers\Admin\AdminMasterDataController::class, 'destroyTahunAkademik'])->name('tahun-akademik.destroy');
+        Route::post('tahun-akademik',                            [\App\Http\Controllers\Admin\AdminMasterDataController::class, 'storeTahunAkademik'])->name('tahun-akademik.store');
+        Route::post('tahun-akademik/{tahunAkademik}/activate',   [\App\Http\Controllers\Admin\AdminMasterDataController::class, 'activateTahunAkademik'])->name('tahun-akademik.activate');
+        Route::post('tahun-akademik/{tahunAkademik}/deactivate', [\App\Http\Controllers\Admin\AdminMasterDataController::class, 'deactivateTahunAkademik'])->name('tahun-akademik.deactivate');
+        Route::delete('tahun-akademik/{tahunAkademik}',          [\App\Http\Controllers\Admin\AdminMasterDataController::class, 'destroyTahunAkademik'])->name('tahun-akademik.destroy');
 
         // Master Rekening Bank (Pembayaran CRM)
         Route::post('bank-accounts/{bankAccount}/toggle-status', [\App\Http\Controllers\Admin\AdminBankAccountController::class, 'toggleStatus'])->name('bank-accounts.toggle-status');
@@ -305,9 +397,10 @@ Route::middleware('auth')->group(function () {
         Route::get('/audit-logs', [CrmController::class, 'adminAuditLogs'])->name('audit-logs.index');
 
         // Tahun Akademik Management (PRD 5.2)
-        Route::get('tahun-akademik',                           [\App\Http\Controllers\Admin\TahunAkademikController::class, 'index'])->name('tahun-akademik.index');
-        Route::post('tahun-akademik',                          [\App\Http\Controllers\Admin\TahunAkademikController::class, 'store'])->name('tahun-akademik.store');
-        Route::post('tahun-akademik/{tahunAkademik}/activate', [\App\Http\Controllers\Admin\TahunAkademikController::class, 'activate'])->name('tahun-akademik.activate');
+        Route::get('tahun-akademik',                             [\App\Http\Controllers\Admin\TahunAkademikController::class, 'index'])->name('tahun-akademik.index');
+        Route::post('tahun-akademik',                            [\App\Http\Controllers\Admin\TahunAkademikController::class, 'store'])->name('tahun-akademik.store');
+        Route::post('tahun-akademik/{tahunAkademik}/activate',   [\App\Http\Controllers\Admin\TahunAkademikController::class, 'activate'])->name('tahun-akademik.activate');
+        Route::post('tahun-akademik/{tahunAkademik}/deactivate', [\App\Http\Controllers\Admin\TahunAkademikController::class, 'deactivate'])->name('tahun-akademik.deactivate');
     });
 
     // ──────────────────────────────────────────────────────────────
@@ -379,9 +472,60 @@ Route::middleware('auth')->group(function () {
         Route::get('/prospek/import/template',              [\App\Http\Controllers\Cs\ProspectImportController::class, 'template'])->name('prospek.import.template');
     });
 
+    // ──────────────────────────────────────────────────────────────
+    // PMB UCIC Integrated Modules (Admin, HM, CS)
+    // ──────────────────────────────────────────────────────────────
+    Route::middleware(['role:Admin,HM,CS'])->prefix('pmb')->name('pmb.')->group(function () {
+        // PMB Dashboard
+        Route::get('/dashboard', [\App\Http\Controllers\Pmb\PmbDashboardController::class, 'index'])->name('dashboard');
 
+        // Data Pendaftar PMB
+        Route::get('/pendaftar',                            [\App\Http\Controllers\Pmb\PmbPendaftarController::class, 'index'])->name('pendaftar.index');
+        Route::get('/pendaftar/export',                     [\App\Http\Controllers\Pmb\PmbPendaftarController::class, 'export'])->name('pendaftar.export');
+        Route::get('/pendaftar/{id}',                       [\App\Http\Controllers\Pmb\PmbPendaftarController::class, 'show'])->name('pendaftar.show');
+        Route::put('/pendaftar/{id}',                       [\App\Http\Controllers\Pmb\PmbPendaftarController::class, 'update'])->name('pendaftar.update');
+        Route::delete('/pendaftar/{id}',                    [\App\Http\Controllers\Pmb\PmbPendaftarController::class, 'destroy'])->name('pendaftar.destroy');
+        Route::post('/pendaftar/{id}/reset-password',       [\App\Http\Controllers\Pmb\PmbPendaftarController::class, 'resetPassword'])->name('pendaftar.reset-password');
+        Route::get('/pendaftar/{id}/dokumen/{type}',        [\App\Http\Controllers\Pmb\PmbPendaftarController::class, 'viewDokumen'])->name('pendaftar.dokumen.view');
 
-    // Account & Profile (all roles)
+        // Data Pembayaran PMB
+        Route::get('/pembayaran',                     [\App\Http\Controllers\Pmb\PmbPembayaranController::class, 'index'])->name('pembayaran.index');
+        Route::get('/pembayaran/export',              [\App\Http\Controllers\Pmb\PmbPembayaranController::class, 'export'])->name('pembayaran.export');
+        Route::post('/pembayaran/{id}/verify',        [\App\Http\Controllers\Pmb\PmbPembayaranController::class, 'verify'])->name('pembayaran.verify');
+        Route::post('/pembayaran/{id}/reject',        [\App\Http\Controllers\Pmb\PmbPembayaranController::class, 'reject'])->name('pembayaran.reject');
+        Route::post('/pembayaran/{id}/sync',          [\App\Http\Controllers\Pmb\PmbPembayaranController::class, 'sync'])->name('pembayaran.sync');
+
+        // Hapus Data & Trash Data Pembayaran PMB (Admin & CS)
+        Route::middleware(['role:Admin,CS'])->group(function () {
+            Route::get('/pembayaran/trash',                         [\App\Http\Controllers\Pmb\PmbPembayaranController::class, 'trash'])->name('pembayaran.trash');
+            Route::delete('/pembayaran/{id}',                       [\App\Http\Controllers\Pmb\PmbPembayaranController::class, 'destroy'])->whereNumber('id')->name('pembayaran.destroy');
+            Route::post('/pembayaran/trash/{id}/restore',           [\App\Http\Controllers\Pmb\PmbPembayaranController::class, 'restore'])->whereNumber('id')->name('pembayaran.restore');
+            Route::delete('/pembayaran/trash/{id}/force-delete',    [\App\Http\Controllers\Pmb\PmbPembayaranController::class, 'forceDelete'])->whereNumber('id')->name('pembayaran.force-delete');
+        });
+
+        // Pengaturan & Halaman Voucher Diskon DPP (Admin, HM, & CS)
+        Route::middleware(['role:Admin,HM,CS'])->group(function () {
+            Route::get('/vouchers',                             [\App\Http\Controllers\Pmb\PmbPembayaranController::class, 'vouchersIndex'])->name('vouchers.index');
+            Route::post('/pembayaran/vouchers',                 [\App\Http\Controllers\Pmb\PmbPembayaranController::class, 'storeVoucher'])->name('pembayaran.vouchers.store');
+            Route::put('/pembayaran/vouchers/{voucher}',        [\App\Http\Controllers\Pmb\PmbPembayaranController::class, 'updateVoucher'])->name('pembayaran.vouchers.update');
+            Route::patch('/pembayaran/vouchers/{voucher}/toggle', [\App\Http\Controllers\Pmb\PmbPembayaranController::class, 'toggleVoucher'])->name('pembayaran.vouchers.toggle');
+        });
+
+        // Rekapitulasi Data Agent PMB (Admin, HM, & CS)
+        Route::get('/agent',        [\App\Http\Controllers\Pmb\PmbAgentController::class, 'index'])->name('agent.index');
+        Route::get('/agent/export', [\App\Http\Controllers\Pmb\PmbAgentController::class, 'export'])->name('agent.export');
+
+        // Data Admin PMB (HANYA untuk Admin & HM, CS DILARANG AKSES)
+        Route::middleware(['role:Admin,HM'])->group(function () {
+            Route::get('/admin',              [\App\Http\Controllers\Pmb\PmbAdminController::class, 'index'])->name('admin.index');
+            Route::post('/admin',             [\App\Http\Controllers\Pmb\PmbAdminController::class, 'store'])->name('admin.store');
+            Route::put('/admin/{id}',         [\App\Http\Controllers\Pmb\PmbAdminController::class, 'update'])->name('admin.update');
+            Route::delete('/admin/{id}',      [\App\Http\Controllers\Pmb\PmbAdminController::class, 'destroy'])->name('admin.destroy');
+        });
+    });    // Account & Profile (all roles)
+    Route::get('/admin/agent', function () {
+        return redirect()->route('pmb.agent.index');
+    })->middleware(['auth', 'role:Admin,HM,CS']);
     Route::get('/profil',           [CrmController::class, 'profilIndex'])->name('profil.index');
     Route::post('/profil',          [CrmController::class, 'profilUpdate'])->name('profil.update');
     Route::post('/profil/password', [CrmController::class, 'profilPasswordUpdate'])->name('profil.password.update');

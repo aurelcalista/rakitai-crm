@@ -361,7 +361,7 @@
                         <div class="grid grid-cols-3 gap-3">
                             <div>
                                 <label class="block font-semibold text-slate-700 mb-1">Telepon</label>
-                                <input type="text" name="telepon" placeholder="0231-XXXXXX" class="w-full text-xs px-3.5 py-2.5 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-purple-200">
+                                <input type="number" name="telepon" placeholder="0231XXXXXX" class="w-full text-xs px-3.5 py-2.5 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-purple-200">
                             </div>
                             <div>
                                 <label class="block font-semibold text-slate-700 mb-1">Email</label>
@@ -456,7 +456,7 @@
                         <div class="grid grid-cols-3 gap-3">
                             <div>
                                 <label class="block font-semibold text-slate-700 mb-1">Telepon</label>
-                                <input type="text" name="telepon" :value="selectedSkl.telepon" class="w-full text-xs px-3.5 py-2.5 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-purple-200">
+                                <input type="number" name="telepon" :value="selectedSkl.telepon" class="w-full text-xs px-3.5 py-2.5 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-purple-200">
                             </div>
                             <div>
                                 <label class="block font-semibold text-slate-700 mb-1">Email</label>

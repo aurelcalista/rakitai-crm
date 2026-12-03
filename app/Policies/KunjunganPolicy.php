@@ -33,6 +33,10 @@ class KunjunganPolicy
             return true;
         }
 
+        if ($role === 'cs' && $this->isParticipant($user, $kunjungan)) {
+            return true;
+        }
+
         if ($role === 'hm') {
             if ($user->wilayah_id === null) {
                 return true;
@@ -77,9 +81,46 @@ class KunjunganPolicy
 
     /**
      * Determine whether the user can update a visit record.
-     * Petugas hanya dapat mengubah miliknya sendiri, kecuali Admin / HM (wilayah) / SPV (tim).
+     * Petugas hanya dapat mengubah miliknya sendiri, kecuali Admin / HM (wilayah) / SPV (tim),
+     * serta anggota kolaborasi CS yang ditandai pada kunjungan tersebut.
      */
     public function update(User $user, Kunjungan $kunjungan): bool
+    {
+        $role = strtolower($user->role);
+
+        if ($role === 'admin') {
+            return true;
+        }
+
+        if (in_array($role, ['data analyst', 'data-analyst'])) {
+            return false;
+        }
+
+        if ($this->isOwnVisit($user, $kunjungan)) {
+            return true;
+        }
+
+        if ($role === 'cs' && $this->isParticipant($user, $kunjungan)) {
+            return true;
+        }
+
+        if ($role === 'hm') {
+            return $user->wilayah_id === null
+                || $this->isOfficerInSet($kunjungan, $user->hmMemberIds());
+        }
+
+        if ($role === 'spv') {
+            return $this->isOfficerInSet($kunjungan, $user->teamMemberIds());
+        }
+
+        return false;
+    }
+
+    /**
+     * Determine whether the user can delete a visit record.
+     * Petugas hanya dapat menghapus miliknya sendiri, kecuali Admin / HM (wilayah) / SPV (tim).
+     */
+    public function delete(User $user, Kunjungan $kunjungan): bool
     {
         $role = strtolower($user->role);
 
@@ -107,19 +148,19 @@ class KunjunganPolicy
         return false;
     }
 
-    /**
-     * Determine whether the user can delete a visit record.
-     * Petugas hanya dapat menghapus miliknya sendiri, kecuali Admin / HM (wilayah) / SPV (tim).
-     */
-    public function delete(User $user, Kunjungan $kunjungan): bool
-    {
-        return $this->update($user, $kunjungan);
-    }
-
     protected function isOwnVisit(User $user, Kunjungan $kunjungan): bool
     {
         $ownerId = $kunjungan->user_id ?? $kunjungan->sales_id;
         return (int) $ownerId === (int) $user->id;
+    }
+
+    protected function isParticipant(User $user, Kunjungan $kunjungan): bool
+    {
+        if ($kunjungan->relationLoaded('participants')) {
+            return $kunjungan->participants->contains('id', $user->id);
+        }
+
+        return $kunjungan->participants()->where('users.id', $user->id)->exists();
     }
 
     protected function isOfficerInSet(Kunjungan $kunjungan, array $allowedUserIds): bool

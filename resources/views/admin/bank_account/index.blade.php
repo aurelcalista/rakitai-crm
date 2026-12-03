@@ -373,7 +373,7 @@
 
                         <div>
                             <label class="block text-xs font-bold text-slate-700 mb-1">Nomor Rekening <span class="text-rose-500">*</span></label>
-                            <input type="text" name="account_number" required placeholder="Contoh: 1380010015599" class="w-full text-xs font-mono px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-600 transition">
+                            <input type="number" name="account_number" required placeholder="Contoh: 1380010015599" class="w-full text-xs font-mono px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-600 transition">
                         </div>
 
                         <div>
@@ -434,7 +434,7 @@
 
                         <div>
                             <label class="block text-xs font-bold text-slate-700 mb-1">Nomor Rekening <span class="text-rose-500">*</span></label>
-                            <input type="text" name="account_number" x-model="selectedBank.account_number" required placeholder="Nomor rekening" class="w-full text-xs font-mono px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-600 transition">
+                            <input type="number" name="account_number" x-model="selectedBank.account_number" required placeholder="Nomor rekening" class="w-full text-xs font-mono px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-600 transition">
                         </div>
 
                         <div>

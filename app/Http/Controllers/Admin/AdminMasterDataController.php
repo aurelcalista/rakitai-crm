@@ -14,7 +14,7 @@ class AdminMasterDataController extends Controller
     {
         $types = [
             'status_prospek', 'status_followup', 'jenis_kunjungan', 
-            'kategori_prospek', 'sumber_prospek', 'kategori_sekolah', 'kategori_perusahaan', 'program_studi', 'jenjang', 'gelombang'
+            'kategori_prospek', 'sumber_prospek', 'kategori_sekolah', 'kategori_perusahaan', 'jenjang', 'gelombang'
         ];
         
         $masterData = [];
@@ -43,9 +43,6 @@ class AdminMasterDataController extends Controller
                             break;
                         case 'kategori_perusahaan':
                             $count = \App\Models\Perusahaan::where('kategori_id', $item->id)->orWhere('kategori', $item->nama)->count();
-                            break;
-                        case 'program_studi':
-                            $count = \App\Models\Prospek::where('prodi_id', $item->id)->count();
                             break;
                         case 'jenjang':
                             $count = \App\Models\Prodi::where('jenjang', $item->nama)->count();
@@ -79,11 +76,21 @@ class AdminMasterDataController extends Controller
         ]);
 
         if ($request->status === 'Aktif') {
+            $activeCount = \App\Models\TahunAkademik::where('status', 'Aktif')->count();
+            if ($activeCount >= 2) {
+                return redirect()->back()->with('error', 'Maksimal 2 Tahun Akademik yang dapat aktif secara bersamaan. Silakan pilih status Non-Aktif atau nonaktifkan salah satu periode terlebih dahulu.');
+            }
+
             $ta = \App\Models\TahunAkademik::create([
                 'nama'   => $request->nama,
                 'status' => 'Non-Aktif',
             ]);
-            \App\Services\AkademikService::activate($ta);
+
+            try {
+                \App\Services\AkademikService::activate($ta);
+            } catch (\Throwable $e) {
+                return redirect()->back()->with('error', $e->getMessage());
+            }
         } else {
             \App\Models\TahunAkademik::create([
                 'nama'   => $request->nama,
@@ -96,8 +103,24 @@ class AdminMasterDataController extends Controller
 
     public function activateTahunAkademik(\App\Models\TahunAkademik $tahunAkademik)
     {
-        \App\Services\AkademikService::activate($tahunAkademik);
-        return redirect()->back()->with('success', "Tahun Akademik {$tahunAkademik->nama} sekarang menjadi SATU-SATUNYA yang aktif sebagai dasar data sistem!");
+        try {
+            \App\Services\AkademikService::activate($tahunAkademik);
+        } catch (\Throwable $e) {
+            return redirect()->back()->with('error', $e->getMessage());
+        }
+
+        return redirect()->back()->with('success', "Tahun Akademik {$tahunAkademik->nama} berhasil diaktifkan!");
+    }
+
+    public function deactivateTahunAkademik(\App\Models\TahunAkademik $tahunAkademik)
+    {
+        try {
+            \App\Services\AkademikService::deactivate($tahunAkademik);
+        } catch (\Throwable $e) {
+            return redirect()->back()->with('error', $e->getMessage());
+        }
+
+        return redirect()->back()->with('success', "Tahun Akademik {$tahunAkademik->nama} berhasil dinonaktifkan!");
     }
 
     public function destroyTahunAkademik(\App\Models\TahunAkademik $tahunAkademik)
