@@ -101,6 +101,10 @@ class AnalystExportService
             case 'kunjungan':
                 $this->exportKunjungan($spreadsheet, $filterParams);
                 break;
+            case 'event':
+            case 'rekap_event':
+                $this->exportEvent($spreadsheet, $filterParams);
+                break;
             case 'target':
                 $this->exportTarget($spreadsheet, $filterParams);
                 break;
@@ -698,6 +702,7 @@ class AnalystExportService
 
         $headers = [
             'Nomor Kunjungan',
+            'Urutan Kunjungan',
             'Tanggal',
             'Waktu',
             'Jenis Kunjungan',
@@ -716,7 +721,7 @@ class AnalystExportService
 
         $this->setupSheetHeader($sheet, $headers, 1);
 
-        $query = \App\Models\Kunjungan::with(['sales.wilayah', 'sekolah.wilayah', 'perusahaan.wilayah']);
+        $query = \App\Models\Kunjungan::with(['sales.wilayah', 'user.wilayah', 'prospek', 'sekolah.wilayah', 'perusahaan.wilayah']);
 
         if (!empty($params['from_date'])) {
             $query->whereDate('tanggal', '>=', $params['from_date']);
@@ -725,30 +730,43 @@ class AnalystExportService
             $query->whereDate('tanggal', '<=', $params['to_date']);
         }
         if (!empty($params['sales_id']) && $params['sales_id'] !== 'all') {
-            $query->where('sales_id', $params['sales_id']);
+            $sId = $params['sales_id'];
+            $query->where(function ($sq) use ($sId) {
+                $sq->where('sales_id', $sId)->orWhere('user_id', $sId);
+            });
         }
         if (!empty($params['wilayah_id']) && $params['wilayah_id'] !== 'all') {
             $wId = $params['wilayah_id'];
             $query->where(function ($wq) use ($wId) {
                 $wq->whereHas('sekolah', fn($sq) => $sq->where('wilayah_id', $wId))
                    ->orWhereHas('perusahaan', fn($pq) => $pq->where('wilayah_id', $wId))
-                   ->orWhereHas('sales', fn($uq) => $uq->where('wilayah_id', $wId));
+                   ->orWhereHas('sales', fn($uq) => $uq->where('wilayah_id', $wId))
+                   ->orWhereHas('user', fn($uq) => $uq->where('wilayah_id', $wId));
             });
         }
 
-        $query->orderBy('tanggal', 'desc');
+        $query->orderBy('tanggal', 'desc')
+            ->orderBy('waktu', 'desc')
+            ->orderBy('id', 'desc');
+
+        $kunjungans = $query->get();
+        $historyMap = \App\Models\Kunjungan::buildSamePlaceHistoryMap($kunjungans, auth()->user());
 
         $row = 2;
-        $stringCols = [1, 3, 10]; // Nomor, Waktu, WhatsApp PIC
+        $stringCols = [1, 2, 4, 11]; // Nomor, Urutan Kunjungan, Waktu, WhatsApp PIC
 
-        foreach ($query->get() as $k) {
+        foreach ($kunjungans as $k) {
+            $visitOrder = (int) ($historyMap[$k->id]['visit_order'] ?? 1);
+            $urutanText = 'Kunjungan ke-' . $visitOrder;
+            $officer = $k->petugas_user;
+
             $instName = $k->nama_institusi
                 ?: ($k->jenis === 'Sekolah' ? $k->sekolah?->nama : $k->perusahaan?->nama)
                 ?: '-';
 
             $wilayahName = $k->sekolah?->wilayah?->nama
                 ?: $k->perusahaan?->wilayah?->nama
-                ?: $k->sales?->wilayah?->nama
+                ?: $officer?->wilayah?->nama
                 ?: '-';
 
             $potensi = $k->jenis === 'Sekolah'
@@ -757,20 +775,95 @@ class AnalystExportService
 
             $values = [
                 $k->nomor,
+                $urutanText,
                 $k->tanggal ? Carbon::parse($k->tanggal)->format('d/m/Y') : '-',
                 $k->waktu ? substr($k->waktu, 0, 5) : '-',
                 in_array($k->jenis, ['Perusahaan', 'Corporate']) ? 'Perusahaan' : 'Sekolah',
                 $instName,
-                $k->sales?->name ?: '-',
-                $k->sales?->role ?: '-',
+                $officer?->name ?: '-',
+                $officer?->role ?: '-',
                 $wilayahName,
-                $k->pic_name ?: ($k->sekolah?->pic_name ?: '-'),
+                $k->pihak_ditemui ?: ($k->pic_name ?: ($k->sekolah?->pic_name ?: '-')),
                 $k->pic_whatsapp ?: ($k->sekolah?->pic_phone ?: '-'),
                 $k->tujuan_kunjungan ?: '-',
                 $potensi,
                 $k->hasil ?: '-',
                 $k->status ?: 'Menunggu',
                 $k->status_verifikasi ?: '-'
+            ];
+
+            $this->writeTableRow($sheet, $row, $values, $stringCols);
+            $row++;
+        }
+
+        $this->finalizeTable($sheet, count($headers), max($row - 1, 1), 1);
+    }
+
+    /**
+     * Export rekap event & kegiatan PMB ke sheet XLSX.
+     */
+    protected function exportEvent(Spreadsheet $spreadsheet, array $params): void
+    {
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setTitle('Rekap Event & Kegiatan');
+
+        $headers = [
+            'No',
+            'Nama Event / Kegiatan',
+            'Jenis Kegiatan',
+            'Tanggal Pelaksanaan',
+            'Waktu',
+            'Lokasi',
+            'Penanggung Jawab',
+            'Tim Pelaksana',
+            'Status',
+            'Jumlah Peserta',
+            'Calon Mahasiswa Diperoleh',
+            'Hasil & Capaian',
+            'Evaluasi / Catatan',
+            'Dokumentasi',
+        ];
+
+        $this->setupSheetHeader($sheet, $headers, 1);
+
+        $query = (new \App\Http\Controllers\EventRecapController())->buildEventQuery($params)
+            ->with(['type', 'eo', 'penanggungJawab', 'spvs', 'sales'])
+            ->orderByDesc('events.tanggal')
+            ->orderByDesc('events.tanggal_mulai')
+            ->orderByDesc('events.id');
+
+        $row = 2;
+        $no = 1;
+        $stringCols = [1, 4, 5];
+
+        foreach ($query->get() as $event) {
+            $tanggalText = $event->tanggal
+                ? Carbon::parse($event->tanggal)->format('d/m/Y')
+                : ($event->tanggal_mulai ? Carbon::parse($event->tanggal_mulai)->format('d/m/Y') : '-');
+
+            $waktuMulai = $event->waktu_mulai
+                ? (is_string($event->waktu_mulai) ? substr($event->waktu_mulai, 0, 5) : Carbon::parse($event->waktu_mulai)->format('H:i'))
+                : ($event->tanggal_mulai ? Carbon::parse($event->tanggal_mulai)->format('H:i') : '-');
+            $waktuSelesai = $event->waktu_selesai
+                ? (is_string($event->waktu_selesai) ? substr($event->waktu_selesai, 0, 5) : Carbon::parse($event->waktu_selesai)->format('H:i'))
+                : ($event->tanggal_selesai ? Carbon::parse($event->tanggal_selesai)->format('H:i') : '-');
+            $waktuText = ($waktuMulai !== '-' && $waktuSelesai !== '-') ? "{$waktuMulai} - {$waktuSelesai}" : '-';
+
+            $values = [
+                $no++,
+                $event->name ?: ($event->nama ?: '-'),
+                $event->type?->nama ?: 'Kegiatan Internal',
+                $tanggalText,
+                $waktuText,
+                $event->lokasi ?: '-',
+                $event->penanggung_jawab_label,
+                $event->tim_pelaksana_label,
+                $event->status ?: '-',
+                (int) ($event->jumlah_peserta ?? 0),
+                (int) ($event->jumlah_calon_mahasiswa ?? 0),
+                $event->hasil_capaian ?: '-',
+                $event->evaluasi_catatan ?: ($event->deskripsi ?: '-'),
+                $event->dokumentasi ? basename($event->dokumentasi) : 'Tidak ada',
             ];
 
             $this->writeTableRow($sheet, $row, $values, $stringCols);

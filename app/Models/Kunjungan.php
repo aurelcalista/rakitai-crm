@@ -4,17 +4,27 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class Kunjungan extends Model
 {
     use HasFactory;
 
+    public const STATUS_TINDAK_LANJUT_OPTIONS = [
+        'Perlu Tindak Lanjut',
+        'Dalam Proses',
+        'Menunggu Respon',
+        'Kerja Sama Disepakati',
+        'Selesai',
+        'Tidak Berlanjut',
+    ];
+
     protected $fillable = [
-        'nomor', 'tanggal', 'tahun_akademik', 'waktu', 'sales_id', 'prodi_id', 'prodi_ids', 'jenis',
-        'tujuan_id', 'tujuan_kunjungan', 'hasil', 'catatan', 'status', 'event_id', 'kehadiran',
+        'prospek_id', 'nomor', 'tanggal', 'tahun_akademik', 'waktu', 'sales_id', 'user_id', 'prodi_id', 'prodi_ids', 'jenis',
+        'tujuan_id', 'tujuan_kunjungan', 'hasil', 'catatan', 'status', 'status_tindak_lanjut', 'event_id', 'kehadiran',
         // Detail fields added for Sales visit reports
-        'nama_institusi', 'tier', 'budget_maksimum', 'alamat', 'lokasi_penugasan', 'pic_name', 'pic_whatsapp', 'foto_path',
+        'nama_institusi', 'tier', 'budget_maksimum', 'alamat', 'lokasi_penugasan', 'pic_name', 'pihak_ditemui', 'pic_whatsapp', 'foto_path', 'lampiran_path',
         'is_outside_radius', 'status_verifikasi', 'status_lokasi', 'jarak_meter', 'qr_code',
         // School-specific
         'potensi_mahasiswa', 'detail_potensi_mahasiswa', 'kesediaan_training_ai',
@@ -47,6 +57,20 @@ class Kunjungan extends Model
 
             if (!$model->waktu) {
                 $model->waktu = now()->format('H:i:s');
+            }
+
+            if (empty($model->user_id) && !empty($model->sales_id)) {
+                $model->user_id = $model->sales_id;
+            } elseif (empty($model->sales_id) && !empty($model->user_id)) {
+                $model->sales_id = $model->user_id;
+            }
+
+            if (empty($model->pihak_ditemui) && !empty($model->pic_name) && $model->pic_name !== '-') {
+                $model->pihak_ditemui = $model->pic_name;
+            }
+
+            if (empty($model->status_tindak_lanjut)) {
+                $model->status_tindak_lanjut = 'Perlu Tindak Lanjut';
             }
         });
 
@@ -213,6 +237,16 @@ class Kunjungan extends Model
         return $this->belongsTo(User::class, 'sales_id');
     }
 
+    public function user()
+    {
+        return $this->belongsTo(User::class, 'user_id');
+    }
+
+    public function getPetugasUserAttribute(): ?User
+    {
+        return $this->user ?? $this->sales;
+    }
+
     public function creator()
     {
         return $this->belongsTo(User::class, 'sales_id');
@@ -258,11 +292,255 @@ class Kunjungan extends Model
 
     public function prospek()
     {
-        return $this->belongsTo(Prospek::class, 'tujuan_id');
+        return $this->belongsTo(Prospek::class, 'prospek_id');
     }
 
     public function event()
     {
         return $this->belongsTo(Event::class, 'event_id');
+    }
+
+    /**
+     * Format eager-loaded visit history and monitoring summary for a Prospek detail view.
+     */
+    public static function formatProspekVisitHistory(Prospek $prospek, ?User $viewer = null): array
+    {
+        $visits = $prospek->relationLoaded('kunjungans')
+            ? $prospek->kunjungans
+            : $prospek->kunjungans()->with(['user', 'sales'])->get();
+
+        $total = $visits->count();
+        $orderedAsc = $visits->sortBy(fn ($k) => ($k->tanggal ? $k->tanggal->format('Y-m-d') : '') . ' ' . ($k->waktu ?? '00:00:00') . ' ' . str_pad((string) $k->id, 10, '0', STR_PAD_LEFT))->values();
+        $orderMap = [];
+        foreach ($orderedAsc as $idx => $item) {
+            $orderMap[$item->id] = $idx + 1;
+        }
+
+        $items = $visits->map(function (Kunjungan $k) use ($viewer, $orderMap) {
+            $officer = $k->petugas_user;
+            $officerId = $k->user_id ?? $k->sales_id;
+            $attachment = $k->lampiran_path ?: $k->foto_path;
+
+            return [
+                'id'                   => $k->id,
+                'nomor'                => $k->nomor,
+                'urutan'               => $orderMap[$k->id] ?? 1,
+                'tanggal_raw'          => $k->tanggal ? \Carbon\Carbon::parse($k->tanggal)->format('Y-m-d') : '',
+                'tanggal'              => $k->tanggal ? \Carbon\Carbon::parse($k->tanggal)->translatedFormat('d M Y') : '-',
+                'waktu'                => $k->waktu ? substr((string) $k->waktu, 0, 5) : '-',
+                'petugas_id'           => $officerId,
+                'petugas'              => $officer?->name ?? 'Petugas',
+                'petugas_role'         => $officer?->role ?? '-',
+                'tujuan_kunjungan'     => $k->tujuan_kunjungan ?: ($k->nama_institusi ?: '-'),
+                'pihak_ditemui'        => $k->pihak_ditemui ?: ($k->pic_name ?: '-'),
+                'hasil'                => $k->hasil ?: '-',
+                'status_tindak_lanjut' => $k->status_tindak_lanjut ?: 'Perlu Tindak Lanjut',
+                'catatan'              => $k->catatan ?? '',
+                'lampiran_url'         => $attachment ? Storage::url($attachment) : null,
+                'can_update'           => $viewer ? $viewer->can('update', $k) : false,
+                'can_delete'           => $viewer ? $viewer->can('delete', $k) : false,
+            ];
+        })->values()->toArray();
+
+        $latest = $items[0] ?? null;
+        $petugasOptions = collect($items)
+            ->filter(fn ($i) => !empty($i['petugas_id']))
+            ->unique('petugas_id')
+            ->map(fn ($i) => ['id' => $i['petugas_id'], 'name' => $i['petugas'], 'role' => $i['petugas_role']])
+            ->values()
+            ->toArray();
+
+        return [
+            'items'           => $items,
+            'total_kunjungan' => $total,
+            'last_tanggal'    => $latest['tanggal'] ?? '-',
+            'last_hasil'      => $latest['hasil'] ?? '-',
+            'last_status'     => $latest['status_tindak_lanjut'] ?? '-',
+            'last_petugas'    => $latest['petugas'] ?? '-',
+            'petugas_options' => $petugasOptions,
+        ];
+    }
+
+    /**
+     * Deterministic grouping key for visits at the same Prospek or same institution.
+     */
+    public function placeGroupKey(): string
+    {
+        if (!empty($this->prospek_id)) {
+            return 'prospek:' . (int) $this->prospek_id;
+        }
+
+        $jenisKey = strtolower((string) ($this->jenis ?: 'inst'));
+        if ((int) $this->tujuan_id > 0) {
+            return 'tujuan:' . $jenisKey . ':' . (int) $this->tujuan_id;
+        }
+
+        $rawName = $this->nama_institusi ?: ($this->tujuan_kunjungan ?: ('visit-' . $this->id));
+        return 'manual:' . $jenisKey . ':' . mb_strtolower(trim((string) $rawName));
+    }
+
+    /**
+     * Resolve the role-appropriate detail URL for a visit record.
+     */
+    public static function resolveDetailUrlForUser(Kunjungan $visit, ?User $viewer = null): string
+    {
+        $role = strtolower((string) ($viewer?->role ?? ''));
+        if ($role === 'sales') {
+            return route('sales.kunjungan.show', $visit->id);
+        }
+        if ($role === 'spv') {
+            return route('spv.kunjungan.show', $visit->id);
+        }
+        return route('kunjungan.show', $visit->id);
+    }
+
+    /**
+     * Batch-build same-place visit history keyed by Kunjungan ID without N+1 queries.
+     *
+     * @param \Illuminate\Support\Collection<int, Kunjungan> $visits
+     */
+    public static function buildSamePlaceHistoryMap(\Illuminate\Support\Collection $visits, ?User $viewer = null): array
+    {
+        if ($visits->isEmpty()) {
+            return [];
+        }
+
+        $prospekIds = $visits->pluck('prospek_id')->filter()->map('intval')->unique()->values();
+        $tujuanPairs = $visits->filter(fn (Kunjungan $k) => empty($k->prospek_id) && (int) $k->tujuan_id > 0)
+            ->map(fn (Kunjungan $k) => ['jenis' => (string) $k->jenis, 'tujuan_id' => (int) $k->tujuan_id])
+            ->unique(fn ($p) => strtolower($p['jenis']) . ':' . $p['tujuan_id'])
+            ->values();
+        $manualNames = $visits->filter(fn (Kunjungan $k) => empty($k->prospek_id) && (int) $k->tujuan_id === 0)
+            ->map(fn (Kunjungan $k) => mb_strtolower(trim((string) ($k->nama_institusi ?: ($k->tujuan_kunjungan ?: '')))))
+            ->filter()
+            ->unique()
+            ->values();
+
+        $siblings = self::with(['user', 'sales', 'prospek', 'participants'])
+            ->where(function ($q) use ($prospekIds, $tujuanPairs, $manualNames) {
+                $hasClause = false;
+                if ($prospekIds->isNotEmpty()) {
+                    $q->whereIn('prospek_id', $prospekIds);
+                    $hasClause = true;
+                }
+                foreach ($tujuanPairs as $pair) {
+                    $method = $hasClause ? 'orWhere' : 'where';
+                    $q->{$method}(function ($sub) use ($pair) {
+                        $sub->whereNull('prospek_id')
+                            ->where('jenis', $pair['jenis'])
+                            ->where('tujuan_id', $pair['tujuan_id']);
+                    });
+                    $hasClause = true;
+                }
+                if ($manualNames->isNotEmpty()) {
+                    $method = $hasClause ? 'orWhere' : 'where';
+                    $placeholders = implode(',', array_fill(0, $manualNames->count(), '?'));
+                    $q->{$method}(function ($sub) use ($manualNames, $placeholders) {
+                        $sub->whereNull('prospek_id')
+                            ->where(function ($tz) {
+                                $tz->whereNull('tujuan_id')->orWhere('tujuan_id', 0);
+                            })
+                            ->whereRaw(
+                                "LOWER(TRIM(COALESCE(nama_institusi, tujuan_kunjungan, ''))) IN ({$placeholders})",
+                                $manualNames->all()
+                            );
+                    });
+                    $hasClause = true;
+                }
+                if (!$hasClause) {
+                    $q->whereRaw('1 = 0');
+                }
+            })
+            ->orderBy('tanggal', 'desc')
+            ->orderBy('waktu', 'desc')
+            ->orderBy('id', 'desc')
+            ->get();
+
+        if ($viewer) {
+            $siblings = $siblings->filter(fn (Kunjungan $s) => $viewer->can('view', $s))->values();
+        }
+
+        $grouped = $siblings->groupBy(fn (Kunjungan $s) => $s->placeGroupKey());
+
+        $groupPayloadByKey = [];
+        foreach ($grouped as $key => $groupVisits) {
+            $orderedAsc = $groupVisits->sortBy(
+                fn (Kunjungan $k) => ($k->tanggal ? \Carbon\Carbon::parse($k->tanggal)->format('Y-m-d') : '')
+                    . ' ' . ($k->waktu ?? '00:00:00')
+                    . ' ' . str_pad((string) $k->id, 10, '0', STR_PAD_LEFT)
+            )->values();
+
+            $orderMap = [];
+            foreach ($orderedAsc as $idx => $item) {
+                $orderMap[$item->id] = $idx + 1;
+            }
+
+            $items = $groupVisits->map(function (Kunjungan $s) use ($viewer, $orderMap) {
+                $officer = $s->petugas_user;
+                $attachment = $s->lampiran_path ?: $s->foto_path;
+
+                return [
+                    'id'                   => $s->id,
+                    'prospek_id'           => $s->prospek_id,
+                    'urutan'               => $orderMap[$s->id] ?? 1,
+                    'nomor'                => $s->nomor,
+                    'tanggal'              => $s->tanggal ? \Carbon\Carbon::parse($s->tanggal)->translatedFormat('d M Y') : '-',
+                    'tanggal_raw'          => $s->tanggal ? \Carbon\Carbon::parse($s->tanggal)->format('Y-m-d') : '',
+                    'waktu'                => $s->waktu ? substr((string) $s->waktu, 0, 5) : '-',
+                    'petugas_id'           => $s->user_id ?? $s->sales_id,
+                    'petugas'              => $officer?->name ?? 'Petugas',
+                    'petugas_role'         => $officer?->role ?? '-',
+                    'tujuan_kunjungan'     => $s->tujuan_kunjungan ?: ($s->nama_institusi ?: '-'),
+                    'pihak_ditemui'        => $s->pihak_ditemui ?: ($s->pic_name ?: '-'),
+                    'hasil'                => $s->hasil ?: ($s->catatan ?: '-'),
+                    'catatan'              => $s->catatan ?? '',
+                    'status'               => $s->status ?? 'Selesai',
+                    'status_tindak_lanjut' => $s->status_tindak_lanjut ?: 'Perlu Tindak Lanjut',
+                    'lampiran_url'         => $attachment ? Storage::url($attachment) : null,
+                    'detail_url'           => self::resolveDetailUrlForUser($s, $viewer),
+                ];
+            })->values()->toArray();
+
+            $groupPayloadByKey[$key] = [
+                'order_map' => $orderMap,
+                'total'     => count($items),
+                'items'     => $items,
+            ];
+        }
+
+        $result = [];
+        foreach ($visits as $k) {
+            $key = $k->placeGroupKey();
+            $payload = $groupPayloadByKey[$key] ?? null;
+            if ($payload) {
+                $result[$k->id] = [
+                    'visit_order'          => $payload['order_map'][$k->id] ?? 1,
+                    'visit_total_at_place' => $payload['total'],
+                    'same_place_visits'    => $payload['items'],
+                ];
+            } else {
+                $result[$k->id] = [
+                    'visit_order'          => 1,
+                    'visit_total_at_place' => 1,
+                    'same_place_visits'    => [],
+                ];
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Build same-place visit history summary for a single Kunjungan record.
+     */
+    public static function getSamePlaceHistoryForVisit(Kunjungan $kunjungan, ?User $viewer = null): array
+    {
+        $map = self::buildSamePlaceHistoryMap(collect([$kunjungan]), $viewer);
+
+        return $map[$kunjungan->id] ?? [
+            'visit_order'          => 1,
+            'visit_total_at_place' => 1,
+            'same_place_visits'    => [],
+        ];
     }
 }

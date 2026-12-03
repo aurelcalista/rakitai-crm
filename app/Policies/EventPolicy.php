@@ -49,20 +49,20 @@ class EventPolicy
 
     /**
      * Update an event.
-     * All roles except Sales can update existing EO events.
+     * Operational non-sales roles can update existing events; Data Analyst is read-only.
      */
     public function update(User $user, Event $event): bool
     {
-        return strtolower($user->role) !== 'sales';
+        return !in_array(strtolower($user->role), ['sales', 'data analyst', 'data-analyst', 'analyst']);
     }
 
     /**
      * Delete an event.
-     * All roles except Sales can delete existing EO events.
+     * Operational non-sales roles can delete existing events; Data Analyst is read-only.
      */
     public function delete(User $user, Event $event): bool
     {
-        return strtolower($user->role) !== 'sales';
+        return !in_array(strtolower($user->role), ['sales', 'data analyst', 'data-analyst', 'analyst']);
     }
 
     /**

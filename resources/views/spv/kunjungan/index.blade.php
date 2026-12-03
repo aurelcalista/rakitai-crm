@@ -17,6 +17,8 @@
         modalDetailVisit: false,
         modalEditVisit: false,
         editVisit: null,
+        modalLanjutanVisit: false,
+        lanjutanTarget: null,
         confirmDeleteModal: false,
         deleteVisitId: null,
 
@@ -183,11 +185,23 @@
                         <!-- Card Content -->
                         <div class="p-5 space-y-3 text-xs">
                             <div>
-                                <h3
-                                    class="font-bold text-sm text-slate-900 line-clamp-1 hover:text-blue-600 transition cursor-pointer"
-                                    x-text="visit.name"
-                                    @click="selectedVisit = visit; modalDetailVisit = true"
-                                ></h3>
+                                <div class="flex items-start justify-between gap-2">
+                                    <h3
+                                        class="font-bold text-sm text-slate-900 line-clamp-1 hover:text-blue-600 transition cursor-pointer"
+                                        x-text="visit.name"
+                                        @click="selectedVisit = visit; modalDetailVisit = true"
+                                    ></h3>
+                                    <template x-if="(visit.visit_total_at_place || 1) > 1">
+                                        <button
+                                            type="button"
+                                            @click="selectedVisit = visit; modalDetailVisit = true"
+                                            class="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 cursor-pointer"
+                                            title="Lihat seluruh riwayat kunjungan di tempat ini"
+                                        >
+                                            #<span x-text="visit.visit_order || 1"></span> dari <span x-text="visit.visit_total_at_place"></span>
+                                        </button>
+                                    </template>
+                                </div>
                                 <p class="text-slate-500 text-[11px] mt-0.5 line-clamp-1" x-text="visit.address"></p>
                             </div>
 
@@ -472,6 +486,8 @@
                                         </button>
                                     </form>
                                 </template>
+
+                                @include('kunjungan._same_place_modal_timeline', ['visitVar' => 'selectedVisit', 'closeExpr' => 'modalDetailVisit = false'])
                             </div>
                         </div>
                     </template>
@@ -657,6 +673,8 @@
                 </div>
             </div>
         </div>
+
+        @include('kunjungan._lanjutan_modal')
     </div>
 
 </x-app-layout>

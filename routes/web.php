@@ -294,6 +294,15 @@ Route::middleware('auth')->group(function () {
 
 
     // ──────────────────────────────────────────────────────────────
+    // Rekap Event & Kegiatan PMB (v2.1.0)
+    // ──────────────────────────────────────────────────────────────
+    Route::middleware(['role:Admin,HM,SPV,EO,Data Analyst'])->prefix('events')->name('events.')->group(function () {
+        Route::get('/rekap', [\App\Http\Controllers\EventRecapController::class, 'index'])->name('rekap.index');
+        Route::get('/rekap/export', [\App\Http\Controllers\EventRecapController::class, 'export'])->name('rekap.export');
+        Route::put('/rekap/{event}', [\App\Http\Controllers\EventRecapController::class, 'updateRecap'])->name('rekap.update');
+    });
+
+    // ──────────────────────────────────────────────────────────────
     // EO (Event Organizer) Role Routes
     // ──────────────────────────────────────────────────────────────
     Route::middleware('role:EO')
@@ -426,6 +435,12 @@ Route::middleware('auth')->group(function () {
         Route::get('/kunjungan/{kunjungan}', [\App\Http\Controllers\Sales\VisitController::class, 'show'])->name('kunjungan.show');
         Route::put('/kunjungan/{kunjungan}', [CrmController::class, 'kunjunganUpdate'])->name('kunjungan.update');
         Route::delete('/kunjungan/{kunjungan}', [CrmController::class, 'kunjunganDestroy'])->name('kunjungan.destroy');
+
+        // Riwayat Kunjungan & Kunjungan Lanjutan per Prospek (v2.1.0)
+        Route::post('/prospek/{prospek}/kunjungan', [\App\Http\Controllers\ProspekKunjunganController::class, 'store'])->name('prospek.kunjungan.store');
+        Route::post('/kunjungan/{kunjungan}/lanjutan', [\App\Http\Controllers\ProspekKunjunganController::class, 'storeFollowUpFromVisit'])->name('kunjungan.lanjutan.store');
+        Route::put('/prospek-kunjungan/{kunjungan}', [\App\Http\Controllers\ProspekKunjunganController::class, 'update'])->name('prospek.kunjungan.update');
+        Route::delete('/prospek-kunjungan/{kunjungan}', [\App\Http\Controllers\ProspekKunjunganController::class, 'destroy'])->name('prospek.kunjungan.destroy');
 
         Route::get('/follow-up',  [CrmController::class, 'followUpIndex'])->name('follow-up.index');
         Route::post('/follow-up', [CrmController::class, 'followUpStore'])->name('follow-up.store');

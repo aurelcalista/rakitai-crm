@@ -355,24 +355,56 @@ class ExportController extends Controller
         $user = auth()->user();
         $role = strtoupper($user->role ?? '');
 
-        $query = Kunjungan::with(['sales', 'dosen', 'sekolah', 'perusahaan', 'event']);
+        $query = Kunjungan::with(['sales', 'user', 'participants', 'prospek', 'dosen', 'sekolah', 'perusahaan', 'event']);
 
         // Role scoping
         if ($role === 'SALES') {
-            $query->where('sales_id', $user->id);
+            $query->where(function ($q) use ($user) {
+                $q->where('sales_id', $user->id)
+                  ->orWhere('user_id', $user->id);
+            });
         } elseif ($role === 'CS') {
             $query->where(function ($q) use ($user) {
                 $q->where('sales_id', $user->id)
-                  ->orWhereHas('participants', fn($pq) => $pq->where('users.id', $user->id));
+                  ->orWhere('user_id', $user->id)
+                  ->orWhereHas('participants', fn($pq) => $pq->where('users.id', $user->id))
+                  ->orWhereNotNull('prospek_id');
             });
         } elseif ($role === 'SPV') {
             $teamSalesIds = array_unique(array_merge([$user->id], $user->teamMemberIds()));
-            $query->whereIn('sales_id', $teamSalesIds);
+            $query->where(function ($q) use ($teamSalesIds) {
+                $q->whereIn('sales_id', $teamSalesIds)
+                  ->orWhereIn('user_id', $teamSalesIds);
+            });
+        } elseif (in_array($role, ['HM', 'HEAD MARKETING'], true) && $user->wilayah_id) {
+            $hmIds = array_unique(array_merge([$user->id], $user->hmMemberIds()));
+            $query->where(function ($q) use ($hmIds) {
+                $q->whereIn('sales_id', $hmIds)
+                  ->orWhereIn('user_id', $hmIds);
+            });
+        } elseif ($role === 'EO') {
+            $query->where(function ($q) use ($user) {
+                $q->where('sales_id', $user->id)
+                  ->orWhere('user_id', $user->id)
+                  ->orWhereNotNull('prospek_id');
+            });
         }
 
-        // Filter Sales jika dipilih
+        // Filter Sales/Petugas jika dipilih (mendukung ID maupun nama dari halaman Admin)
         if ($request->filled('sales_id') && $request->sales_id !== 'all') {
-            $query->where('sales_id', $request->sales_id);
+            if (is_numeric($request->sales_id)) {
+                $salesId = (int) $request->sales_id;
+                $query->where(function ($q) use ($salesId) {
+                    $q->where('sales_id', $salesId)
+                      ->orWhere('user_id', $salesId);
+                });
+            } else {
+                $salesName = trim((string) $request->sales_id);
+                $query->where(function ($q) use ($salesName) {
+                    $q->whereHas('sales', fn($sq) => $sq->where('name', $salesName))
+                      ->orWhereHas('user', fn($uq) => $uq->where('name', $salesName));
+                });
+            }
         }
 
         // Filter Tab Verifikasi SPV
@@ -401,9 +433,11 @@ class ExportController extends Controller
                   ->orWhere('nama_institusi', 'like', "%{$s}%")
                   ->orWhere('tujuan_kunjungan', 'like', "%{$s}%")
                   ->orWhere('pic_name', 'like', "%{$s}%")
+                  ->orWhere('pihak_ditemui', 'like', "%{$s}%")
                   ->orWhere('pic_whatsapp', 'like', "%{$s}%")
                   ->orWhere('dosen_pemateri', 'like', "%{$s}%")
                   ->orWhereHas('sales', fn($sq) => $sq->where('name', 'like', "%{$s}%"))
+                  ->orWhereHas('user', fn($uq) => $uq->where('name', 'like', "%{$s}%"))
                   ->orWhereHas('sekolah', fn($sq) => $sq->where('nama', 'like', "%{$s}%"))
                   ->orWhereHas('perusahaan', fn($pq) => $pq->where('nama', 'like', "%{$s}%"));
             });
@@ -417,7 +451,9 @@ class ExportController extends Controller
             $query->whereDate('tanggal', '<=', $request->end_date);
         }
 
-        $query->orderBy('tanggal', 'desc');
+        $query->orderBy('tanggal', 'desc')
+            ->orderBy('waktu', 'desc')
+            ->orderBy('id', 'desc');
 
         $spreadsheet = new Spreadsheet();
         $spreadsheet->getProperties()->setTitle('Data Kunjungan CRM UCIC');
@@ -427,9 +463,10 @@ class ExportController extends Controller
         $headers = [
             'No',
             'Nomor Kunjungan',
+            'Urutan Kunjungan',
             'Tanggal',
             'Waktu',
-            'Petugas Sales',
+            'Petugas Kunjungan',
             'Jenis Kunjungan',
             'Nama Institusi / Sekolah / Corporate',
             'PIC / Kontak',
@@ -446,10 +483,15 @@ class ExportController extends Controller
 
         $row = 2;
         $no = 1;
-        $stringCols = [2, 9]; // Nomor Kunjungan, WhatsApp
+        $stringCols = [2, 3, 10]; // Nomor Kunjungan, Urutan Kunjungan, WhatsApp
 
-        $query->chunk(250, function ($kunjungans) use ($sheet, &$row, &$no, $stringCols) {
+        $query->chunk(250, function ($kunjungans) use ($sheet, &$row, &$no, $stringCols, $user) {
+            $historyMap = Kunjungan::buildSamePlaceHistoryMap($kunjungans, $user);
+
             foreach ($kunjungans as $k) {
+                $visitOrder = (int) ($historyMap[$k->id]['visit_order'] ?? 1);
+                $urutanText = 'Kunjungan ke-' . $visitOrder;
+                $officer = $k->petugas_user;
                 $dosenName = $k->dosen ? $k->dosen->name : ($k->dosen_pemateri ?: '-');
                 $instName = $k->nama_institusi ?: ($k->sekolah?->nama ?: ($k->perusahaan?->nama ?: ($k->tujuan_kunjungan ?: '-')));
                 
@@ -462,12 +504,13 @@ class ExportController extends Controller
                 $values = [
                     $no++,
                     $k->nomor ?: "KNJ-{$k->id}",
+                    $urutanText,
                     $k->tanggal ? Carbon::parse($k->tanggal)->format('d/m/Y') : '-',
                     $k->waktu ? Carbon::parse($k->waktu)->format('H:i') . ' WIB' : '-',
-                    $k->sales?->name ?: '-',
+                    $officer?->name ?: '-',
                     $k->jenis ?: '-',
                     $instName,
-                    $k->pic_name ?: '-',
+                    $k->pihak_ditemui ?: ($k->pic_name ?: '-'),
                     $k->pic_whatsapp ?: '-',
                     $k->alamat ?: '-',
                     $dosenName,

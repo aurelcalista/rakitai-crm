@@ -8,14 +8,21 @@ use App\Models\User;
 use App\Models\Sekolah;
 use App\Models\Perusahaan;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
 
 class AdminKunjunganController extends Controller
 {
     public function index(): View
     {
-        $kunjungan = Kunjungan::with(['sales', 'tujuan'])->latest()->get()->map(function ($k) {
-            $k->sales_nama = $k->sales ? $k->sales->name : '-';
+        Gate::authorize('viewAny', Kunjungan::class);
+
+        $kunjunganModels = Kunjungan::with(['sales', 'user', 'tujuan', 'prospek'])->latest()->get();
+        $historyMap = Kunjungan::buildSamePlaceHistoryMap($kunjunganModels, auth()->user());
+
+        $kunjungan = $kunjunganModels->map(function ($k) use ($historyMap) {
+            $officer = $k->petugas_user;
+            $k->sales_nama = $officer ? $officer->name : '-';
             
             $namaTempat = '-';
             $pic = '-';
@@ -23,33 +30,51 @@ class AdminKunjunganController extends Controller
 
             if ($k->jenis === 'Sekolah' && $k->tujuan) {
                 $namaTempat = $k->tujuan->nama;
-                $pic = $k->tujuan->pic_name ?? '-';
-                $pic_phone = $k->tujuan->pic_phone ?? '-';
+                $pic = $k->pihak_ditemui ?: ($k->pic_name ?: ($k->tujuan->pic_name ?? '-'));
+                $pic_phone = $k->pic_whatsapp ?: ($k->tujuan->pic_phone ?? '-');
             } elseif ($k->jenis === 'Perusahaan' && $k->tujuan) {
                 $namaTempat = $k->tujuan->nama;
-                $pic = $k->tujuan->pic_name ?? '-';
-                $pic_phone = $k->tujuan->pic_phone ?? '-';
+                $pic = $k->pihak_ditemui ?: ($k->pic_name ?: ($k->tujuan->pic_name ?? '-'));
+                $pic_phone = $k->pic_whatsapp ?: ($k->tujuan->pic_phone ?? '-');
+            } else {
+                $namaTempat = $k->nama_institusi ?: ($k->tujuan_kunjungan ?: '-');
+                $pic = $k->pihak_ditemui ?: ($k->pic_name ?: '-');
+                $pic_phone = $k->pic_whatsapp ?? '-';
             }
 
+            $history = $historyMap[$k->id] ?? [
+                'visit_order'          => 1,
+                'visit_total_at_place' => 1,
+                'same_place_visits'    => [],
+            ];
+
             return [
-                'id' => $k->id,
-                'nomor' => $k->nomor,
-                'tanggal' => \Carbon\Carbon::parse($k->tanggal)->format('d M Y'),
-                'tanggal_raw' => $k->tanggal ? \Carbon\Carbon::parse($k->tanggal)->format('Y-m-d') : '',
-                'waktu' => $k->waktu,
-                'sales' => $k->sales_nama,
-                'jenis' => $k->jenis,
-                'nama_tempat' => $namaTempat,
-                'tujuan' => $k->tujuan_kunjungan,
-                'hasil' => $k->hasil,
-                'pic' => $pic,
-                'pic_phone' => $pic_phone,
-                'catatan' => $k->catatan,
-                'status' => $k->status,
-                'dosen_pemateri' => $k->dosen ? $k->dosen->name : ($k->dosen_pemateri ?? '-'),
-                'dosen_pemateri_raw' => $k->dosen_pemateri ?? '',
-                'foto' => $k->foto_path ? \Storage::url($k->foto_path) : null,
-                'riwayat' => [] // Riwayat feature can be added later
+                'id'                   => $k->id,
+                'prospek_id'           => $k->prospek_id,
+                'nomor'                => $k->nomor,
+                'tanggal'              => \Carbon\Carbon::parse($k->tanggal)->format('d M Y'),
+                'tanggal_raw'          => $k->tanggal ? \Carbon\Carbon::parse($k->tanggal)->format('Y-m-d') : '',
+                'waktu'                => $k->waktu,
+                'sales'                => $k->sales_nama,
+                'jenis'                => $k->jenis,
+                'nama_tempat'          => $namaTempat,
+                'tujuan'               => $k->tujuan_kunjungan ?: $namaTempat,
+                'hasil'                => $k->hasil,
+                'pic'                  => $pic,
+                'pic_phone'            => $pic_phone,
+                'catatan'              => $k->catatan,
+                'status'               => $k->status,
+                'status_tindak_lanjut' => $k->status_tindak_lanjut ?: 'Perlu Tindak Lanjut',
+                'dosen_pemateri'       => $k->dosen ? $k->dosen->name : ($k->dosen_pemateri ?? '-'),
+                'dosen_pemateri_raw'   => $k->dosen_pemateri ?? '',
+                'foto'                 => $k->foto_path ? \Storage::url($k->foto_path) : null,
+                'visit_order'          => $history['visit_order'],
+                'visit_total_at_place' => $history['visit_total_at_place'],
+                'same_place_visits'    => $history['same_place_visits'],
+                'riwayat'              => array_map(fn ($item) => [
+                    'aksi'  => "Kunjungan #{$item['urutan']}: {$item['tujuan_kunjungan']} ({$item['status_tindak_lanjut']}) oleh {$item['petugas']}",
+                    'waktu' => "{$item['tanggal']} • {$item['waktu']}",
+                ], $history['same_place_visits']),
             ];
         });
 
@@ -60,6 +85,8 @@ class AdminKunjunganController extends Controller
 
     public function update(Request $request, Kunjungan $kunjungan)
     {
+        Gate::authorize('update', $kunjungan);
+
         if ($request->filled('pic_whatsapp')) {
             $request->merge(['pic_whatsapp' => \App\Support\WhatsAppHelper::prepareForValidation($request->pic_whatsapp)]);
         }
@@ -102,6 +129,8 @@ class AdminKunjunganController extends Controller
 
     public function destroy(Kunjungan $kunjungan)
     {
+        Gate::authorize('delete', $kunjungan);
+
         if ($kunjungan->foto_path) {
             \Storage::disk('public')->delete($kunjungan->foto_path);
         }
