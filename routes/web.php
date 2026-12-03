@@ -12,7 +12,7 @@ Route::get('/', function () {
     if (auth()->check()) {
         return redirect()->route('dashboard');
     }
-    return view('landing');
+    return app(\App\Http\Controllers\Pmb\CamabaPortalController::class)->landing();
 });
 
 Route::middleware('guest')->group(function () {
