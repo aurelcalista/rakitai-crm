@@ -702,6 +702,7 @@ class AnalystExportService
 
         $headers = [
             'Nomor Kunjungan',
+            'Urutan Kunjungan',
             'Tanggal',
             'Waktu',
             'Jenis Kunjungan',
@@ -720,7 +721,7 @@ class AnalystExportService
 
         $this->setupSheetHeader($sheet, $headers, 1);
 
-        $query = \App\Models\Kunjungan::with(['sales.wilayah', 'sekolah.wilayah', 'perusahaan.wilayah']);
+        $query = \App\Models\Kunjungan::with(['sales.wilayah', 'user.wilayah', 'prospek', 'sekolah.wilayah', 'perusahaan.wilayah']);
 
         if (!empty($params['from_date'])) {
             $query->whereDate('tanggal', '>=', $params['from_date']);
@@ -729,30 +730,43 @@ class AnalystExportService
             $query->whereDate('tanggal', '<=', $params['to_date']);
         }
         if (!empty($params['sales_id']) && $params['sales_id'] !== 'all') {
-            $query->where('sales_id', $params['sales_id']);
+            $sId = $params['sales_id'];
+            $query->where(function ($sq) use ($sId) {
+                $sq->where('sales_id', $sId)->orWhere('user_id', $sId);
+            });
         }
         if (!empty($params['wilayah_id']) && $params['wilayah_id'] !== 'all') {
             $wId = $params['wilayah_id'];
             $query->where(function ($wq) use ($wId) {
                 $wq->whereHas('sekolah', fn($sq) => $sq->where('wilayah_id', $wId))
                    ->orWhereHas('perusahaan', fn($pq) => $pq->where('wilayah_id', $wId))
-                   ->orWhereHas('sales', fn($uq) => $uq->where('wilayah_id', $wId));
+                   ->orWhereHas('sales', fn($uq) => $uq->where('wilayah_id', $wId))
+                   ->orWhereHas('user', fn($uq) => $uq->where('wilayah_id', $wId));
             });
         }
 
-        $query->orderBy('tanggal', 'desc');
+        $query->orderBy('tanggal', 'desc')
+            ->orderBy('waktu', 'desc')
+            ->orderBy('id', 'desc');
+
+        $kunjungans = $query->get();
+        $historyMap = \App\Models\Kunjungan::buildSamePlaceHistoryMap($kunjungans, auth()->user());
 
         $row = 2;
-        $stringCols = [1, 3, 10]; // Nomor, Waktu, WhatsApp PIC
+        $stringCols = [1, 2, 4, 11]; // Nomor, Urutan Kunjungan, Waktu, WhatsApp PIC
 
-        foreach ($query->get() as $k) {
+        foreach ($kunjungans as $k) {
+            $visitOrder = (int) ($historyMap[$k->id]['visit_order'] ?? 1);
+            $urutanText = 'Kunjungan ke-' . $visitOrder;
+            $officer = $k->petugas_user;
+
             $instName = $k->nama_institusi
                 ?: ($k->jenis === 'Sekolah' ? $k->sekolah?->nama : $k->perusahaan?->nama)
                 ?: '-';
 
             $wilayahName = $k->sekolah?->wilayah?->nama
                 ?: $k->perusahaan?->wilayah?->nama
-                ?: $k->sales?->wilayah?->nama
+                ?: $officer?->wilayah?->nama
                 ?: '-';
 
             $potensi = $k->jenis === 'Sekolah'
@@ -761,14 +775,15 @@ class AnalystExportService
 
             $values = [
                 $k->nomor,
+                $urutanText,
                 $k->tanggal ? Carbon::parse($k->tanggal)->format('d/m/Y') : '-',
                 $k->waktu ? substr($k->waktu, 0, 5) : '-',
                 in_array($k->jenis, ['Perusahaan', 'Corporate']) ? 'Perusahaan' : 'Sekolah',
                 $instName,
-                $k->sales?->name ?: '-',
-                $k->sales?->role ?: '-',
+                $officer?->name ?: '-',
+                $officer?->role ?: '-',
                 $wilayahName,
-                $k->pic_name ?: ($k->sekolah?->pic_name ?: '-'),
+                $k->pihak_ditemui ?: ($k->pic_name ?: ($k->sekolah?->pic_name ?: '-')),
                 $k->pic_whatsapp ?: ($k->sekolah?->pic_phone ?: '-'),
                 $k->tujuan_kunjungan ?: '-',
                 $potensi,

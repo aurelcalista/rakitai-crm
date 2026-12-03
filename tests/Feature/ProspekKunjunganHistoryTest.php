@@ -356,4 +356,131 @@ class ProspekKunjunganHistoryTest extends TestCase
             ])
             ->assertStatus(403);
     }
+
+    public function test_kunjungan_exports_include_urutan_kunjungan_column_from_original_history_across_roles(): void
+    {
+        $v1 = Kunjungan::create([
+            'prospek_id'           => $this->prospek->id,
+            'nomor'                => 'KNJ-EXP-001',
+            'tanggal'              => '2026-11-01',
+            'waktu'                => '09:00:00',
+            'sales_id'             => $this->sales1->id,
+            'user_id'              => $this->sales1->id,
+            'jenis'                => 'Sekolah',
+            'tujuan_id'            => $this->sekolah->id,
+            'nama_institusi'       => $this->sekolah->nama,
+            'tujuan_kunjungan'     => 'Kunjungan Pertama',
+            'pic_name'             => 'Ibu Waka',
+            'pihak_ditemui'        => 'Ibu Waka',
+            'pic_whatsapp'         => '081234567890',
+            'hasil'                => 'Perkenalan',
+            'status'               => 'Selesai',
+            'status_tindak_lanjut' => 'Perlu Tindak Lanjut',
+        ]);
+
+        $v2 = Kunjungan::create([
+            'prospek_id'           => $this->prospek->id,
+            'nomor'                => 'KNJ-EXP-002',
+            'tanggal'              => '2026-11-10',
+            'waktu'                => '10:00:00',
+            'sales_id'             => $this->spv->id,
+            'user_id'              => $this->spv->id,
+            'jenis'                => 'Sekolah',
+            'tujuan_id'            => $this->sekolah->id,
+            'nama_institusi'       => $this->sekolah->nama,
+            'tujuan_kunjungan'     => 'Kunjungan Kedua',
+            'pic_name'             => 'Kepala Sekolah',
+            'pihak_ditemui'        => 'Kepala Sekolah',
+            'pic_whatsapp'         => '081234567890',
+            'hasil'                => 'Pembahasan MoU',
+            'status'               => 'Selesai',
+            'status_tindak_lanjut' => 'Dalam Proses',
+        ]);
+
+        $v3 = Kunjungan::create([
+            'prospek_id'           => $this->prospek->id,
+            'nomor'                => 'KNJ-EXP-003',
+            'tanggal'              => '2026-11-20',
+            'waktu'                => '13:00:00',
+            'sales_id'             => $this->sales1->id,
+            'user_id'              => $this->sales1->id,
+            'jenis'                => 'Sekolah',
+            'tujuan_id'            => $this->sekolah->id,
+            'nama_institusi'       => $this->sekolah->nama,
+            'tujuan_kunjungan'     => 'Kunjungan Ketiga',
+            'pic_name'             => 'Kepala Sekolah',
+            'pihak_ditemui'        => 'Kepala Sekolah',
+            'pic_whatsapp'         => '081234567890',
+            'hasil'                => 'Sepakat MoU',
+            'status'               => 'Selesai',
+            'status_tindak_lanjut' => 'Kerja Sama Disepakati',
+        ]);
+
+        // Helper to read streamed xlsx into rows
+        $readXlsxRows = function ($response): array {
+            ob_start();
+            $response->sendContent();
+            $binary = ob_get_clean();
+            $tmpFile = tempnam(sys_get_temp_dir(), 'knj_exp_') . '.xlsx';
+            file_put_contents($tmpFile, $binary);
+            $spreadsheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($tmpFile);
+            $rows = $spreadsheet->getActiveSheet()->toArray();
+            @unlink($tmpFile);
+            return $rows;
+        };
+
+        $extractUrutanMap = function (array $rows, string $roleLabel): array {
+            $headers = $rows[0] ?? [];
+            $urutanColIdx = array_search('Urutan Kunjungan', $headers, true);
+            $nomorColIdx = array_search('Nomor Kunjungan', $headers, true);
+            $this->assertNotFalse($urutanColIdx, 'Header Urutan Kunjungan harus ada untuk role ' . $roleLabel);
+            $this->assertNotFalse($nomorColIdx);
+
+            $map = [];
+            foreach (array_slice($rows, 1) as $r) {
+                if (!empty($r[$nomorColIdx])) {
+                    $map[$r[$nomorColIdx]] = $r[$urutanColIdx];
+                }
+            }
+            return $map;
+        };
+
+        // 1. ExportController::exportKunjungan across full-scope & prospek-scope roles
+        foreach ([$this->admin, $this->spv, $this->hm, $this->cs, $this->eo, $this->analyst] as $actor) {
+            $res = $this->actingAs($actor)->get(route('export.kunjungan'));
+            $res->assertStatus(200);
+            $map = $extractUrutanMap($readXlsxRows($res), $actor->role);
+
+            $this->assertEquals('Kunjungan ke-1', $map[$v1->nomor] ?? null);
+            $this->assertEquals('Kunjungan ke-2', $map[$v2->nomor] ?? null);
+            $this->assertEquals('Kunjungan ke-3', $map[$v3->nomor] ?? null);
+        }
+
+        // Sales1 only exports their own visits (v1 & v3), yet v3 still preserves original order 'Kunjungan ke-3'
+        $salesRes = $this->actingAs($this->sales1)->get(route('export.kunjungan'));
+        $salesRes->assertStatus(200);
+        $salesMap = $extractUrutanMap($readXlsxRows($salesRes), 'Sales');
+        $this->assertEquals('Kunjungan ke-1', $salesMap[$v1->nomor] ?? null);
+        $this->assertArrayNotHasKey($v2->nomor, $salesMap);
+        $this->assertEquals('Kunjungan ke-3', $salesMap[$v3->nomor] ?? null);
+
+        // 2. Filtered export preserves original history order (Kunjungan ke-3 even when earlier dates filtered out)
+        $filteredRes = $this->actingAs($this->admin)->get(route('export.kunjungan', ['start_date' => '2026-11-15']));
+        $filteredRes->assertStatus(200);
+        $filteredRows = $readXlsxRows($filteredRes);
+        $fHeaders = $filteredRows[0] ?? [];
+        $fUrutanIdx = array_search('Urutan Kunjungan', $fHeaders, true);
+        $fNomorIdx = array_search('Nomor Kunjungan', $fHeaders, true);
+        $this->assertCount(2, $filteredRows); // header + 1 row (v3)
+        $this->assertEquals($v3->nomor, $filteredRows[1][$fNomorIdx]);
+        $this->assertEquals('Kunjungan ke-3', $filteredRows[1][$fUrutanIdx]);
+
+        // 3. AnalystExportService::exportKunjungan via analyst.export
+        $analystRes = $this->actingAs($this->analyst)->get(route('analyst.export', ['type' => 'kunjungan']));
+        $analystRes->assertStatus(200);
+        $aMap = $extractUrutanMap($readXlsxRows($analystRes), 'Data Analyst Export');
+        $this->assertEquals('Kunjungan ke-1', $aMap[$v1->nomor] ?? null);
+        $this->assertEquals('Kunjungan ke-2', $aMap[$v2->nomor] ?? null);
+        $this->assertEquals('Kunjungan ke-3', $aMap[$v3->nomor] ?? null);
+    }
 }
