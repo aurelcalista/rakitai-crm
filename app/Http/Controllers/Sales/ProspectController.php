@@ -360,6 +360,8 @@ class ProspectController extends Controller
 
         $prospek->load(['sales', 'cs', 'owner', 'takeoverBy', 'sekolah.wilayah', 'wilayah', 'perusahaan', 'prodi', 'followUps' => function ($q) {
             $q->orderBy('tanggal', 'desc')->with('user');
+        }, 'kunjungans' => function ($q) {
+            $q->orderBy('tanggal', 'desc')->orderBy('waktu', 'desc')->orderBy('id', 'desc')->with(['user', 'sales']);
         }, 'timelines' => function ($q) {
             $q->orderBy('time', 'desc')->with('user');
         }, 'transaksis' => function ($q) {
@@ -394,11 +396,13 @@ class ProspectController extends Controller
         $salesTeam = \Illuminate\Support\Collection::make();
         $prospekModel = $prospek;
         $followUps = $prospek->followUps;
+        $kunjunganMonitoring = \App\Models\Kunjungan::formatProspekVisitHistory($prospek, auth()->user());
 
         return view('prospek.show', compact(
             'prospect',
             'prospekModel',
             'followUps',
+            'kunjunganMonitoring',
             'transaksis',
             'isHandler',
             'allStages',

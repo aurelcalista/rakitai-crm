@@ -480,6 +480,8 @@ class ProspectController extends Controller
 
         $prospek->load(['sales', 'cs', 'owner', 'takeoverBy', 'prodi', 'sekolah.wilayah', 'wilayah', 'followUps' => function ($q) {
             $q->orderBy('tanggal', 'desc')->with('user');
+        }, 'kunjungans' => function ($q) {
+            $q->orderBy('tanggal', 'desc')->orderBy('waktu', 'desc')->orderBy('id', 'desc')->with(['user', 'sales']);
         }, 'timelines' => function ($q) {
             $q->orderBy('time', 'desc')->with('user');
         }]);
@@ -500,11 +502,13 @@ class ProspectController extends Controller
         $metodeOptions = \App\Models\FollowUp::METODE_OPTIONS;
         $prospekModel = $prospek;
         $followUps = $prospek->followUps;
+        $kunjunganMonitoring = \App\Models\Kunjungan::formatProspekVisitHistory($prospek, $user);
 
         return view('spv.prospek.show', compact(
             'prospect',
             'prospekModel',
             'followUps',
+            'kunjunganMonitoring',
             'transaksis',
             'allStages',
             'lostReasons',

@@ -19,10 +19,14 @@ class VisitController extends Controller
         $user = auth()->user();
         $teamMemberIds = $user->teamMemberIds();
 
-        $query = Kunjungan::with(['sales', 'sekolah', 'perusahaan'])
-            ->whereIn('sales_id', $teamMemberIds)
+        $query = Kunjungan::with(['sales', 'user', 'prospek', 'sekolah', 'perusahaan'])
+            ->where(function ($q) use ($teamMemberIds) {
+                $q->whereIn('sales_id', $teamMemberIds)
+                  ->orWhereIn('user_id', $teamMemberIds);
+            })
             ->orderBy('tanggal', 'desc')
-            ->orderBy('waktu', 'desc');
+            ->orderBy('waktu', 'desc')
+            ->orderBy('id', 'desc');
 
         if ($request->filled('sales_id') && $request->sales_id !== 'all') {
             $query->where('sales_id', $request->sales_id);
@@ -34,7 +38,18 @@ class VisitController extends Controller
             $query->whereDate('tanggal', $request->tanggal);
         }
 
-        $allVisits = $query->get()->map(fn ($k) => $this->formatKunjungan($k))->toArray();
+        $kunjungans = $query->get();
+        $historyMap = Kunjungan::buildSamePlaceHistoryMap($kunjungans, $user);
+        $allVisits = $kunjungans->map(function ($k) use ($historyMap) {
+            return array_merge(
+                $this->formatKunjungan($k),
+                $historyMap[$k->id] ?? [
+                    'visit_order'          => 1,
+                    'visit_total_at_place' => 1,
+                    'same_place_visits'    => [],
+                ]
+            );
+        })->toArray();
         $schoolVisits  = array_values(array_filter($allVisits, fn ($v) => $v['type'] === 'Sekolah'));
         $companyVisits = array_values(array_filter($allVisits, fn ($v) => $v['type'] === 'Perusahaan'));
 
@@ -60,12 +75,15 @@ class VisitController extends Controller
     {
         $user = auth()->user();
         // Strict Backend Scoping
-        if (!in_array($kunjungan->sales_id, $user->teamMemberIds())) {
+        if (!in_array($kunjungan->sales_id, $user->teamMemberIds()) && !$user->can('view', $kunjungan)) {
             abort(403, 'Anda tidak memiliki otorisasi untuk melihat kunjungan tim di luar cakupan wilayah Anda.');
         }
 
-        $kunjungan->load(['sales', 'sekolah', 'perusahaan']);
-        $visit = $this->formatKunjungan($kunjungan);
+        $kunjungan->load(['sales', 'user', 'prospek', 'sekolah', 'perusahaan']);
+        $visit = array_merge(
+            $this->formatKunjungan($kunjungan),
+            Kunjungan::getSamePlaceHistoryForVisit($kunjungan, $user)
+        );
         return view('spv.kunjungan.show', compact('visit'));
     }
 
@@ -205,15 +223,18 @@ class VisitController extends Controller
         }
 
         $photoUrl = $k->foto_path ? Storage::url($k->foto_path) : null;
+        $officer = $k->petugas_user;
 
         return [
             'id'                => $k->id,
+            'prospek_id'        => $k->prospek_id,
             'name'              => $namaInstitusi,
             'type'              => $k->jenis ?? '-',
-            'pic'               => $k->pic_name ?? '-',
+            'pic'               => $k->pihak_ditemui ?? $k->pic_name ?? '-',
             'whatsapp'          => $k->pic_whatsapp ?? '-',
-            'sales'             => $k->sales ? $k->sales->name : '-',
-            'sales_id'          => $k->sales_id,
+            'sales'             => $officer ? $officer->name : '-',
+            'sales_id'          => $k->user_id ?? $k->sales_id,
+            'status_tindak_lanjut' => $k->status_tindak_lanjut ?? 'Perlu Tindak Lanjut',
             'date'              => $k->tanggal ? Carbon::parse($k->tanggal)->format('d M Y') : '-',
             'raw_date'          => $k->tanggal ? Carbon::parse($k->tanggal)->format('Y-m-d') : '',
             'time'              => $k->waktu ? Carbon::parse($k->waktu)->format('H:i') : '-',
@@ -227,9 +248,10 @@ class VisitController extends Controller
             'status_verifikasi' => $k->status_verifikasi ?? 'Terverifikasi',
             'is_outside_radius' => (bool) $k->is_outside_radius,
             'nomor'             => $k->nomor,
-            'potensi_mahasiswa' => $k->potensi_beasiswa ?? '-',
-            'potensi_beasiswa'  => $k->potensi_beasiswa ?? '-',
-            'detail_beasiswa'   => $k->detail_beasiswa ?? '-',
+            'potensi_mahasiswa'        => $k->potensi_mahasiswa ?? $k->potensi_beasiswa ?? '-',
+            'detail_potensi_mahasiswa' => $k->detail_potensi_mahasiswa ?? $k->detail_beasiswa ?? '-',
+            'potensi_beasiswa'         => $k->potensi_beasiswa ?? '-',
+            'detail_beasiswa'          => $k->detail_beasiswa ?? '-',
             'kesediaan_training_ai' => $k->kesediaan_training_ai,
             'bidang_usaha'      => $k->bidang_usaha ?? '-',
             'potensi_s1'        => $k->potensi_s1 ?? '-',

@@ -6,6 +6,8 @@
         modalDetail: false,
         modalEdit: false,
         modalFoto: false,
+        modalLanjutanVisit: false,
+        lanjutanTarget: null,
         selectedKjg: null,
         selectedFoto: null,
         searchQuery: '',
@@ -142,7 +144,18 @@
                                         :class="k.jenis === 'Sekolah' ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-purple-50 text-purple-700 border-purple-200'"
                                         x-text="k.jenis"></span>
                                 </td>
-                                <td class="py-3.5 px-3 font-semibold text-slate-900 max-w-[160px]" x-text="k.tujuan"></td>
+                                <td class="py-3.5 px-3 font-semibold text-slate-900 max-w-[200px]">
+                                    <div class="truncate" x-text="k.tujuan || k.nama_tempat"></div>
+                                    <template x-if="(k.visit_total_at_place || 1) > 1">
+                                        <button
+                                            type="button"
+                                            @click="selectedKjg = k; modalDetail = true"
+                                            class="mt-1 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 cursor-pointer"
+                                        >
+                                            Kunjungan #<span x-text="k.visit_order || 1"></span>/<span x-text="k.visit_total_at_place"></span>
+                                        </button>
+                                    </template>
+                                </td>
                                 <td class="py-3.5 px-3 text-center">
                                     <template x-if="k.foto">
                                         <button type="button" @click="selectedFoto = k.foto; modalFoto = true" class="inline-block cursor-pointer">
@@ -259,21 +272,7 @@
                                 <p class="text-slate-400 mb-0.5">Catatan</p>
                                 <p class="text-slate-600 italic" x-text="selectedKjg.catatan"></p>
                             </div>
-                            <!-- Riwayat -->
-                            <div>
-                                <p class="font-bold text-slate-700 mb-2 uppercase tracking-wider text-[11px]">Riwayat Perubahan</p>
-                                <div class="space-y-2">
-                                    <template x-for="(r, i) in selectedKjg.riwayat" :key="i">
-                                        <div class="flex items-start gap-3">
-                                            <div class="w-2 h-2 rounded-full bg-purple-400 mt-1.5 shrink-0"></div>
-                                            <div>
-                                                <div class="font-semibold text-slate-700" x-text="r.aksi"></div>
-                                                <div class="text-[11px] text-slate-400" x-text="r.waktu"></div>
-                                            </div>
-                                        </div>
-                                    </template>
-                                </div>
-                            </div>
+                            @include('kunjungan._same_place_modal_timeline', ['visitVar' => 'selectedKjg', 'closeExpr' => 'modalDetail = false'])
                         </div>
                     </template>
                     <div class="px-6 py-4 border-t border-slate-100 flex justify-end gap-2">
@@ -363,6 +362,8 @@
                 </div>
             </div>
         </div>
+
+        @include('kunjungan._lanjutan_modal')
 
     </div>
 

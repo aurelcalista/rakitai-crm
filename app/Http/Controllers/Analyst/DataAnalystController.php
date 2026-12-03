@@ -145,15 +145,15 @@ class DataAnalystController extends Controller
         // ──────────────────────────────────────────────────────────────
         // Transaksi disaring berdasarkan prospek yang lolos baseQuery filter
         $transaksiQuery = Transaksi::where(function ($q) {
-            $q->where('payment_status', Transaksi::STATUS_VERIFIED)
-              ->orWhereNull('payment_status');
-        })->whereIn('prospek_id', (clone $baseQuery)->select('prospeks.id'));
+            $q->where('transaksis.payment_status', Transaksi::STATUS_VERIFIED)
+              ->orWhereNull('transaksis.payment_status');
+        })->whereIn('transaksis.prospek_id', (clone $baseQuery)->select('prospeks.id'));
 
         if (!empty($filters['from_date'])) {
-            $transaksiQuery->whereDate('tanggal', '>=', $filters['from_date']);
+            $transaksiQuery->whereDate('transaksis.tanggal', '>=', $filters['from_date']);
         }
         if (!empty($filters['to_date'])) {
-            $transaksiQuery->whereDate('tanggal', '<=', $filters['to_date']);
+            $transaksiQuery->whereDate('transaksis.tanggal', '<=', $filters['to_date']);
         }
 
         $transaksiFormulirCount = (clone $transaksiQuery)->where('jenis', 'Beli Formulir')->count();
@@ -220,14 +220,14 @@ class DataAnalystController extends Controller
 
         $salesList = $salesQuery->get()
             ->map(function ($s) use ($baseQuery, $diffRaw) {
-                $prospeks = (clone $baseQuery)->where('sales_id', $s->id);
+                $prospeks = (clone $baseQuery)->where('prospeks.sales_id', $s->id);
 
                 $totalKontak = (clone $prospeks)->count();
-                $formulir = (clone $prospeks)->whereIn('status', ['FORMULIR', 'BERKAS', 'CLOSING', 'LUNAS'])->count();
-                $lunas = (clone $prospeks)->where('status', 'LUNAS')->count();
+                $formulir = (clone $prospeks)->whereIn('prospeks.status', ['FORMULIR', 'BERKAS', 'CLOSING', 'LUNAS'])->count();
+                $lunas = (clone $prospeks)->where('prospeks.status', 'LUNAS')->count();
                 
-                $followUpCount = FollowUp::where('user_id', $s->id)
-                    ->whereIn('prospek_id', (clone $prospeks)->select('prospeks.id'))
+                $followUpCount = FollowUp::where('follow_ups.user_id', $s->id)
+                    ->whereIn('follow_ups.prospek_id', (clone $prospeks)->select('prospeks.id'))
                     ->count();
 
                 // First response speed
@@ -275,15 +275,15 @@ class DataAnalystController extends Controller
         $csList = $csQuery->get()
             ->map(function ($cs) use ($baseQuery, $diffRaw) {
                 // Prospek yang dialihkan/ditangani oleh CS ini
-                $csProspeks = (clone $baseQuery)->where('cs_id', $cs->id);
+                $csProspeks = (clone $baseQuery)->where('prospeks.cs_id', $cs->id);
 
                 $totalKontak = (clone $csProspeks)->count();
-                $formulir = (clone $csProspeks)->whereIn('status', ['FORMULIR', 'BERKAS', 'CLOSING', 'LUNAS'])->count();
-                $lunas = (clone $csProspeks)->where('status', 'LUNAS')->count();
+                $formulir = (clone $csProspeks)->whereIn('prospeks.status', ['FORMULIR', 'BERKAS', 'CLOSING', 'LUNAS'])->count();
+                $lunas = (clone $csProspeks)->where('prospeks.status', 'LUNAS')->count();
 
                 // Follow up yang dilakukan oleh CS ini
-                $followUpCount = FollowUp::where('user_id', $cs->id)
-                    ->whereIn('prospek_id', (clone $baseQuery)->select('prospeks.id'))
+                $followUpCount = FollowUp::where('follow_ups.user_id', $cs->id)
+                    ->whereIn('follow_ups.prospek_id', (clone $baseQuery)->select('prospeks.id'))
                     ->count();
 
                 // Kecepatan respon CS sejak handover
@@ -403,11 +403,11 @@ class DataAnalystController extends Controller
         }
 
         $totalKunjungan = (clone $kunjunganBaseQuery)->count();
-        $totalKunjunganSekolah = (clone $kunjunganBaseQuery)->where('jenis', 'Sekolah')->count();
-        $totalKunjunganPerusahaan = (clone $kunjunganBaseQuery)->whereIn('jenis', ['Perusahaan', 'Corporate'])->count();
+        $totalKunjunganSekolah = (clone $kunjunganBaseQuery)->where('kunjungans.jenis', 'Sekolah')->count();
+        $totalKunjunganPerusahaan = (clone $kunjunganBaseQuery)->whereIn('kunjungans.jenis', ['Perusahaan', 'Corporate'])->count();
         $totalKunjunganSelesai = (clone $kunjunganBaseQuery)->where(function ($sq) {
-            $sq->whereIn('status', ['Selesai', 'Terverifikasi'])
-               ->orWhere('status_verifikasi', 'Terverifikasi');
+            $sq->whereIn('kunjungans.status', ['Selesai', 'Terverifikasi'])
+               ->orWhere('kunjungans.status_verifikasi', 'Terverifikasi');
         })->count();
 
         // Rekap Kunjungan per Role Petugas (diambil dari data semua role yang melakukan kunjungan)
@@ -539,10 +539,10 @@ class DataAnalystController extends Controller
 
         // Summary Kategori Prospek (Kategori yang ada di CRM)
         $categorySummary = (clone $baseQuery)
-            ->whereNotNull('category')
-            ->where('category', '!=', '')
-            ->selectRaw('category, COUNT(id) as total')
-            ->groupBy('category')
+            ->whereNotNull('prospeks.category')
+            ->where('prospeks.category', '!=', '')
+            ->selectRaw('prospeks.category, COUNT(prospeks.id) as total')
+            ->groupBy('prospeks.category')
             ->orderByDesc('total')
             ->get()
             ->map(function ($row) use ($totalProspekUnik) {
@@ -556,10 +556,10 @@ class DataAnalystController extends Controller
 
         // Summary Tipe Prospek (Individu, Sekolah, Corporate)
         $typeSummary = (clone $baseQuery)
-            ->whereNotNull('type')
-            ->where('type', '!=', '')
-            ->selectRaw('type, COUNT(id) as total')
-            ->groupBy('type')
+            ->whereNotNull('prospeks.type')
+            ->where('prospeks.type', '!=', '')
+            ->selectRaw('prospeks.type, COUNT(prospeks.id) as total')
+            ->groupBy('prospeks.type')
             ->orderByDesc('total')
             ->get()
             ->map(function ($row) use ($totalProspekUnik) {

@@ -31,6 +31,8 @@
         modalDetailVisit: false,
         modalEditVisit: false,
         editVisit: null,
+        modalLanjutanVisit: false,
+        lanjutanTarget: null,
         confirmDeleteModal: false,
         deleteVisitId: null,
         get filteredVisits() {
@@ -82,7 +84,7 @@
                     <span>Unduh Spreadsheet</span>
                 </a>
 
-                @if(in_array(auth()->user()->role ?? '', ['Sales', 'CS']))
+                @can('create', \App\Models\Kunjungan::class)
                 <a
                     href="{{ auth()->user()->role === 'Sales' && Route::has('sales.kunjungan.create') ? route('sales.kunjungan.create') : route('kunjungan.create') }}"
                     id="btn-tambah-kunjungan"
@@ -91,7 +93,7 @@
                     <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4" /></svg>
                     <span>Tambah Kunjungan</span>
                 </a>
-                @endif
+                @endcan
             </div>
         </div>
 
@@ -182,11 +184,23 @@
                         <!-- Card Content -->
                         <div class="p-5 space-y-3 text-xs">
                             <div>
-                                <h3 
-                                    class="font-bold text-sm text-slate-900 line-clamp-1 hover:text-blue-600 transition cursor-pointer" 
-                                    x-text="visit.name"
-                                    @click="selectedVisit = visit; modalDetailVisit = true"
-                                ></h3>
+                                <div class="flex items-start justify-between gap-2">
+                                    <h3 
+                                        class="font-bold text-sm text-slate-900 line-clamp-1 hover:text-blue-600 transition cursor-pointer" 
+                                        x-text="visit.name"
+                                        @click="selectedVisit = visit; modalDetailVisit = true"
+                                    ></h3>
+                                    <template x-if="(visit.visit_total_at_place || 1) > 1">
+                                        <button
+                                            type="button"
+                                            @click="selectedVisit = visit; modalDetailVisit = true"
+                                            class="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 cursor-pointer"
+                                            title="Lihat seluruh riwayat kunjungan di tempat ini"
+                                        >
+                                            #<span x-text="visit.visit_order || 1"></span> dari <span x-text="visit.visit_total_at_place"></span>
+                                        </button>
+                                    </template>
+                                </div>
                                 <p class="text-slate-500 text-[11px] mt-0.5 line-clamp-1" x-text="visit.address"></p>
                             </div>
 
@@ -225,7 +239,7 @@
                             <span x-text="visit.time"></span>
                         </span>
                         <div class="flex items-center gap-1.5">
-                            @if(!in_array(strtolower(auth()->user()->role ?? ''), ['data analyst', 'data-analyst']))
+                            <template x-if="visit.can_update">
                             <button
                                 type="button"
                                 @click="editVisit = Object.assign({}, visit); modalEditVisit = true"
@@ -236,6 +250,8 @@
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
                                 </svg>
                             </button>
+                            </template>
+                            <template x-if="visit.can_delete">
                             <button
                                 type="button"
                                 @click="confirmDeleteModal = true; deleteVisitId = visit.id"
@@ -246,7 +262,7 @@
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                                 </svg>
                             </button>
-                            @endif
+                            </template>
                             <a 
                                 :href="'{{ auth()->user()->role === 'Sales' ? '/sales' : (auth()->user()->role === 'SPV' ? '/spv' : (auth()->user()->role === 'Admin' ? '/admin' : '')) }}/kunjungan/' + visit.id"
                                 class="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold text-blue-600 hover:text-blue-700 hover:bg-blue-50 rounded-lg border border-transparent hover:border-blue-200 transition cursor-pointer"
@@ -662,6 +678,8 @@
                                     </div>
                                 </div>
 
+                                @include('kunjungan._same_place_modal_timeline', ['visitVar' => 'selectedVisit', 'closeExpr' => 'modalDetailVisit = false'])
+
                             </div>
 
                             <!-- Footer Modal -->
@@ -679,6 +697,8 @@
                 </div>
             </div>
         </div>
+
+        @include('kunjungan._lanjutan_modal')
 
     </div>
 
