@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Pmb;
 
 use App\Http\Controllers\Controller;
+use App\Models\BankAccount;
+use App\Models\PaymentMethod;
 use App\Models\Prodi;
 use App\Models\Prospek;
 use App\Models\ProspekTimeline;
@@ -751,8 +753,11 @@ class CamabaPortalController extends Controller
         $totalTagihan = MidtransService::getTotalTagihan($prospek);
         $sisaPelunasan = MidtransService::calculateRemainingPelunasan($prospek);
 
-        // Ambil rekening bank aktif dari database (bukan hardcoded)
-        $bankAccounts = \App\Models\BankAccount::active()->orderBy('bank_name')->get();
+        // Ambil rekening bank & metode pembayaran aktif dari database
+        $bankAccounts = BankAccount::active()->orderBy('bank_name')->get();
+        $paymentMethods = PaymentMethod::active()->get();
+        $offlinePaymentMethods = $paymentMethods->whereIn('category', ['manual', 'offline'])->values();
+        $isOnlineMethodActive = PaymentMethod::isMethodActive(PaymentMethod::CODE_ONLINE);
 
         // Tentukan transaksi aktif untuk ditampilkan di form/Snap
         $forceNew = $request->boolean('fresh') || $request->boolean('new_order');
@@ -800,6 +805,7 @@ class CamabaPortalController extends Controller
         }
 
         $riwayatTransaksi = $prospek->transaksis()
+            ->with(['bankAccount', 'paymentMethod', 'latestReceiptEmailLog', 'verifier'])
             ->orderBy('created_at', 'desc')
             ->get();
 
@@ -862,8 +868,195 @@ class CamabaPortalController extends Controller
             'categoriesStatus',
             'totalTagihan',
             'sisaPelunasan',
-            'bankAccounts'
+            'bankAccounts',
+            'paymentMethods',
+            'offlinePaymentMethods',
+            'isOnlineMethodActive'
         ));
+    }
+
+    /**
+     * Camaba mengajukan pembayaran offline / transfer manual disertai bukti pembayaran (private disk).
+     */
+    public function submitOfflinePayment(Request $request): RedirectResponse
+    {
+        $user = Auth::user();
+        $prospek = $this->getCamabaProspek();
+        if (!$prospek) {
+            return redirect()->route('pmb.akun.bayar')->with('error', 'Data pendaftaran tidak ditemukan.');
+        }
+
+        if (empty($prospek->prodi_id) || ($prospek->status_formulir ?? '') !== 'Sudah Isi') {
+            return redirect()->route('pmb.akun.profil')->with('warning', 'Lengkapi formulir pendaftaran dan Program Studi terlebih dahulu.');
+        }
+
+        $validated = $request->validate([
+            'payment_method_code' => 'required|string|exists:payment_methods,code',
+            'bank_account_id'     => 'nullable|exists:bank_accounts,id',
+            'items'               => 'required|array|min:1',
+            'items.*'             => 'string|in:pendaftaran,perlengkapan,dpp,uang_gedung,ukt',
+            'ukt_period'          => 'nullable|string|max:40',
+            'bukti_pembayaran'    => 'required|file|mimes:jpg,jpeg,png,pdf|max:5120',
+            'catatan_pembayar'    => 'nullable|string|max:500',
+        ]);
+
+        $method = PaymentMethod::where('code', $validated['payment_method_code'])
+            ->whereIn('category', ['manual', 'offline'])
+            ->first();
+
+        if (!$method || !$method->is_active) {
+            return redirect()->back()->withInput()->with('error', 'Metode pembayaran yang dipilih tidak aktif atau tidak tersedia.');
+        }
+
+        $bankAccount = null;
+        if ($method->code === PaymentMethod::CODE_BANK_TRANSFER) {
+            if (empty($validated['bank_account_id'])) {
+                return redirect()->back()->withInput()->withErrors(['bank_account_id' => 'Pilih rekening bank tujuan transfer.']);
+            }
+            $bankAccount = BankAccount::active()->find($validated['bank_account_id']);
+            if (!$bankAccount) {
+                return redirect()->back()->withInput()->withErrors(['bank_account_id' => 'Rekening bank tujuan tidak aktif atau tidak ditemukan.']);
+            }
+        }
+
+        $uktPeriod = $validated['ukt_period'] ?? null;
+        $gate = MidtransService::getSequentialGateState($prospek, $uktPeriod);
+        $paidItems = $gate['paid'] ?? [];
+        $unlocked = $gate['unlocked'] ?? [];
+        $selectedItems = array_values(array_unique($validated['items']));
+
+        foreach ($selectedItems as $key) {
+            if (!empty($paidItems[$key])) {
+                return redirect()->back()->with('error', 'Salah satu komponen yang dipilih sudah lunas.');
+            }
+            if (empty($unlocked[$key])) {
+                return redirect()->back()->with('error', 'Pembayaran harus mengikuti urutan komponen biaya yang tersedia.');
+            }
+        }
+
+        $calculated = MidtransService::calculateItems($selectedItems, $prospek, $uktPeriod);
+        if (($calculated['total'] ?? 0) <= 0 || empty($calculated['item_keys'])) {
+            return redirect()->back()->with('error', 'Nominal pembayaran harus lebih besar dari Rp 0.');
+        }
+
+        $file = $request->file('bukti_pembayaran');
+        $proofPath = $file->store('offline-proofs/' . $prospek->id, 'local');
+        $proofName = $file->getClientOriginalName();
+
+        $dbMetode = $method->code === PaymentMethod::CODE_OFFLINE_CASH ? 'OFFLINE' : 'TRANSFER_MANUAL';
+        $activeTa = TahunAkademik::getAktif();
+
+        $transaksi = DB::transaction(function () use ($prospek, $user, $method, $bankAccount, $calculated, $proofPath, $proofName, $validated, $dbMetode, $activeTa) {
+            $orderId = 'PMB-OFF-' . $prospek->id . '-' . now()->format('YmdHis') . '-' . strtoupper(Str::random(4));
+            $detail = implode(', ', $calculated['item_labels'] ?? ['Pembayaran PMB Offline']);
+
+            $trx = Transaksi::create([
+                'order_id'                    => $orderId,
+                'prospek_id'                  => $prospek->id,
+                'user_id'                     => $user->id,
+                'kategori'                    => Transaksi::KATEGORI_PENDAFTARAN,
+                'jenis'                       => 'Beli Formulir',
+                'nominal'                     => $calculated['total'],
+                'detail_pembayaran'           => $detail,
+                'selected_items'              => $calculated['item_keys'],
+                'tanggal'                     => now(),
+                'academic_year_id'            => $prospek->academic_year_id ?: $activeTa?->id,
+                'metode_pembayaran'           => $dbMetode,
+                'payment_channel'             => $method->category,
+                'payment_method_id'           => $method->id,
+                'bank_account_id'             => $bankAccount?->id,
+                'snapshot_method_name'        => $method->name,
+                'snapshot_bank_name'          => $bankAccount?->bank_name,
+                'snapshot_account_number'     => $bankAccount?->account_number,
+                'snapshot_account_name'       => $bankAccount?->account_name,
+                'snapshot_institution_name'   => $bankAccount?->institution_name ?: $method->institution_name,
+                'payment_proof_path'          => $proofPath,
+                'payment_proof_original_name' => $proofName,
+                'payment_proof_uploaded_at'   => now(),
+                'submitted_at'                => now(),
+                'catatan_pembayar'            => $validated['catatan_pembayar'] ?? null,
+                'payment_status'              => Transaksi::STATUS_WAITING_VERIFICATION,
+                'notes'                       => $validated['catatan_pembayar'] ?? ('Pengajuan pembayaran ' . $method->name),
+            ]);
+
+            $trx->recordStatusChange(
+                $user,
+                null,
+                Transaksi::STATUS_WAITING_VERIFICATION,
+                'Calon mahasiswa mengunggah bukti pembayaran offline (' . $method->name . ')'
+            );
+
+            ProspekTimeline::create([
+                'prospek_id'   => $prospek->id,
+                'user_id'      => $user->id,
+                'title'        => 'Bukti Pembayaran Offline Diunggah',
+                'notes'        => "Order ID {$trx->order_id} ({$method->name}) sebesar Rp " . number_format((float) $trx->nominal, 0, ',', '.') . " menunggu verifikasi CS/HM.",
+                'status_after' => $prospek->status,
+                'time'         => now(),
+            ]);
+
+            return $trx;
+        });
+
+        return redirect()->route('pmb.akun.bayar')->with('success', "Bukti pembayaran untuk Order ID {$transaksi->order_id} berhasil dikirim dan sedang menunggu verifikasi.");
+    }
+
+    /**
+     * Upload / re-upload bukti pembayaran offline untuk transaksi pending/ditolak milik Camaba.
+     */
+    public function uploadOfflineProof(Request $request, Transaksi $transaksi): RedirectResponse
+    {
+        $user = Auth::user();
+        $prospek = $this->getCamabaProspek();
+        abort_if(!$prospek || (int) $transaksi->prospek_id !== (int) $prospek->id, 403);
+
+        if ($transaksi->payment_status === Transaksi::STATUS_VERIFIED) {
+            return redirect()->back()->with('error', 'Transaksi sudah terverifikasi dan tidak dapat diubah.');
+        }
+
+        $validated = $request->validate([
+            'bukti_pembayaran' => 'required|file|mimes:jpg,jpeg,png,pdf|max:5120',
+            'bank_account_id'  => 'nullable|exists:bank_accounts,id',
+            'catatan_pembayar' => 'nullable|string|max:500',
+        ]);
+
+        $bankAccount = null;
+        if (!empty($validated['bank_account_id'])) {
+            $bankAccount = BankAccount::active()->find($validated['bank_account_id']);
+            if (!$bankAccount) {
+                return redirect()->back()->withErrors(['bank_account_id' => 'Rekening bank tujuan tidak aktif.']);
+            }
+        }
+
+        $file = $request->file('bukti_pembayaran');
+        $newPath = $file->store('offline-proofs/' . $prospek->id, 'local');
+
+        if ($transaksi->payment_proof_path && Storage::disk('local')->exists($transaksi->payment_proof_path)) {
+            Storage::disk('local')->delete($transaksi->payment_proof_path);
+        }
+
+        DB::transaction(function () use ($transaksi, $user, $newPath, $file, $bankAccount, $validated) {
+            $oldStatus = $transaksi->payment_status;
+            $updates = [
+                'payment_proof_path'          => $newPath,
+                'payment_proof_original_name' => $file->getClientOriginalName(),
+                'payment_proof_uploaded_at'   => now(),
+                'submitted_at'                => now(),
+                'payment_status'              => Transaksi::STATUS_WAITING_VERIFICATION,
+                'catatan_pembayar'            => $validated['catatan_pembayar'] ?? $transaksi->catatan_pembayar,
+            ];
+            if ($bankAccount) {
+                $updates['bank_account_id'] = $bankAccount->id;
+                $updates['snapshot_bank_name'] = $bankAccount->bank_name;
+                $updates['snapshot_account_number'] = $bankAccount->account_number;
+                $updates['snapshot_account_name'] = $bankAccount->account_name;
+                $updates['snapshot_institution_name'] = $bankAccount->institution_name;
+            }
+            $transaksi->update($updates);
+            $transaksi->recordStatusChange($user, $oldStatus, Transaksi::STATUS_WAITING_VERIFICATION, 'Bukti pembayaran offline diunggah ulang oleh Camaba.');
+        });
+
+        return redirect()->route('pmb.akun.bayar')->with('success', "Bukti pembayaran untuk {$transaksi->order_id} berhasil diunggah dan menunggu verifikasi.");
     }
 
     /**

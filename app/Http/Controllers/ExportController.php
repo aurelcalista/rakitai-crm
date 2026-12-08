@@ -352,6 +352,7 @@ class ExportController extends Controller
      */
     public function exportKunjungan(Request $request): StreamedResponse
     {
+        \Illuminate\Support\Facades\Gate::authorize('viewAny', Kunjungan::class);
         $user = auth()->user();
         $role = strtoupper($user->role ?? '');
 
@@ -423,6 +424,11 @@ class ExportController extends Controller
             } elseif ($jenis === 'Sekolah') {
                 $query->where('jenis', 'Sekolah');
             }
+        }
+
+        // Filter Status Tindak Lanjut
+        if ($request->filled('status_tindak_lanjut') && $request->status_tindak_lanjut !== 'all') {
+            $query->where('status_tindak_lanjut', $request->status_tindak_lanjut);
         }
 
         // Filter Search

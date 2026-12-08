@@ -7,6 +7,7 @@ use App\Models\BankAccount;
 use App\Models\Prodi;
 use App\Models\ProspekTimeline;
 use App\Models\Transaksi;
+use App\Services\PaymentReceiptService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -91,17 +92,21 @@ class VerifikasiController extends Controller
             'prospek.sales',
             'user',
             'verifier',
-            'rejecter'
+            'rejecter',
+            'bankAccount',
+            'paymentMethod',
+            'latestReceiptEmailLog',
+            'statusLogs.actor',
         ]);
 
-        // Statistik ringkasan (mencakup seluruh antrean verifikasi untuk semua CS)
+        // Statistik ringkasan (mencakup seluruh antrean verifikasi untuk CS & HM)
         $statsQuery = Transaksi::query();
 
         // Terapkan filter jurusan, kelas, kategori, dan pencarian pada statistik card
         $applyFilters($statsQuery);
 
         $totalPending = (clone $statsQuery)
-            ->where('payment_status', Transaksi::STATUS_PENDING)
+            ->whereIn('payment_status', [Transaksi::STATUS_PENDING, Transaksi::STATUS_WAITING_VERIFICATION])
             ->distinct('prospek_id')
             ->count('prospek_id');
         $totalVerified = (clone $statsQuery)
@@ -122,7 +127,7 @@ class VerifikasiController extends Controller
 
         if ($activeTab === 'pending') {
             $query = (clone $baseQuery)
-                ->where('payment_status', Transaksi::STATUS_PENDING)
+                ->whereIn('payment_status', [Transaksi::STATUS_PENDING, Transaksi::STATUS_WAITING_VERIFICATION])
                 ->latest('tanggal');
         } else {
             // Tab Riwayat: Tampilkan transaksi yang sudah verified atau rejected
@@ -172,77 +177,82 @@ class VerifikasiController extends Controller
     public function verify(Request $request, Transaksi $transaksi): RedirectResponse
     {
         $userRole = strtoupper(auth()->user()->role ?? '');
-        if (in_array($userRole, ['CS', 'SALES'])) {
-            abort(403, 'Role ' . auth()->user()->role . ' tidak memiliki kewenangan untuk memverifikasi pembayaran secara manual.');
-        }
-        abort_if(!in_array($userRole, ['ADMIN', 'HM', 'HEAD MARKETING']), 403);
+        abort_if(!in_array($userRole, ['CS', 'ADMIN', 'HM', 'HEAD MARKETING'], true), 403);
 
-        // Sales tidak boleh verifikasi transaksinya sendiri
-        if (strtolower(auth()->user()->role) === 'sales' && auth()->id() === $transaksi->user_id) {
-            return back()->withErrors(['error' => 'Anda tidak boleh memverifikasi transaksi yang Anda input sendiri.']);
+        // Pembayaran online otomatis (MIDTRANS) tidak boleh diverifikasi manual oleh CS
+        if ($userRole === 'CS' && strtoupper((string) $transaksi->metode_pembayaran) === 'MIDTRANS') {
+            abort(403, 'Pembayaran Online diverifikasi otomatis oleh sistem pembayaran.');
         }
 
-        // Hanya bisa verifikasi transaksi yang pending
-        if ($transaksi->payment_status !== Transaksi::STATUS_PENDING) {
+        // Hanya bisa verifikasi transaksi yang menunggu verifikasi / pending
+        if (!$transaksi->needsVerification()) {
             return back()->with('info', 'Transaksi ini sudah diproses sebelumnya.');
         }
 
-        // Wrap dalam DB transaction agar idempotent & aman
-        DB::transaction(function () use ($transaksi) {
-            // Lock row agar tidak double-verify
-            $transaksi->lockForUpdate()->first();
+        $user = auth()->user();
+
+        // Wrap dalam DB transaction + lockForUpdate agar idempotent & aman dari double-verify
+        DB::transaction(function () use ($transaksi, $user) {
+            $locked = Transaksi::lockForUpdate()->findOrFail($transaksi->id);
 
             // Cek ulang setelah lock
-            if ($transaksi->payment_status !== Transaksi::STATUS_PENDING) {
-                return; // Sudah diproses oleh request lain, skip
+            if (!$locked->needsVerification()) {
+                return;
             }
 
-            $transaksi->update([
-                'payment_status' => Transaksi::STATUS_VERIFIED,
-                'verified_by'    => auth()->id(),
-                'verified_at'    => now(),
-                'rejected_by'    => null,
-                'rejected_at'    => null,
+            $oldStatus = $locked->payment_status;
+            $locked->update([
+                'payment_status'   => Transaksi::STATUS_VERIFIED,
+                'verified_by'      => $user->id,
+                'verified_at'      => now(),
+                'rejected_by'      => null,
+                'rejected_at'      => null,
                 'rejection_reason' => null,
             ]);
 
+            $locked->recordStatusChange(
+                $user,
+                $oldStatus,
+                Transaksi::STATUS_VERIFIED,
+                "Pembayaran diverifikasi oleh {$user->name} ({$user->role})."
+            );
+
             // Update status prospek jika sekarang sudah memenuhi syarat Closing
-            $prospek = $transaksi->prospek?->fresh('transaksis');
-            $nominalText = 'Rp ' . number_format((float)$transaksi->nominal, 0, ',', '.');
-            $csName = auth()->user()->name;
+            $prospek = $locked->prospek?->fresh('transaksis');
+            $nominalText = 'Rp ' . number_format((float)$locked->nominal, 0, ',', '.');
+            $verifierName = $user->name;
 
             // Resolve Sales penanggung jawab atau penginput transaksi
-            $sales = $prospek?->sales 
+            $sales = $prospek?->sales
                 ?? ($prospek?->sales_id ? \App\Models\User::find($prospek->sales_id) : null)
-                ?? ($transaksi->user_id ? \App\Models\User::find($transaksi->user_id) : null)
+                ?? ($locked->user_id ? \App\Models\User::find($locked->user_id) : null)
                 ?? ($prospek?->owner_id ? \App\Models\User::find($prospek->owner_id) : null);
 
-            $isClosing = $prospek && \App\Services\ProspekService::isClosingValid($prospek);
+            $isClosing = $prospek && (\App\Services\ProspekService::isClosingValid($prospek)
+                || \App\Http\Controllers\Pmb\PmbPembayaranController::calculateRekap($prospek)['is_lunas']);
 
             if ($isClosing) {
-                $oldStatus = $prospek->status;
+                $oldProspekStatus = $prospek->status;
                 $prospek->status = 'LUNAS';
                 $prospek->stage_number = 7;
                 $prospek->save();
 
-                // Timeline Closing
                 ProspekTimeline::create([
                     'prospek_id'    => $prospek->id,
-                    'user_id'       => auth()->id(),
-                    'title'         => 'Closing Terverifikasi oleh CS',
-                    'notes'         => 'CS ' . $csName . ' memverifikasi pembayaran. Transaksi ' . $transaksi->jenis . ' dinyatakan sah. Prospek dinyatakan LUNAS.',
-                    'status_before' => $oldStatus,
+                    'user_id'       => $user->id,
+                    'title'         => 'Closing Terverifikasi',
+                    'notes'         => "{$user->role} {$verifierName} memverifikasi pembayaran. Transaksi {$locked->jenis} dinyatakan sah. Prospek dinyatakan LUNAS.",
+                    'status_before' => $oldProspekStatus,
                     'status_after'  => 'LUNAS',
                     'time'          => now(),
                 ]);
             } else {
-                // Timeline Verifikasi Transaksi biasa
                 if ($prospek) {
                     ProspekTimeline::create([
                         'prospek_id'    => $prospek->id,
-                        'user_id'       => auth()->id(),
-                        'title'         => 'Pembayaran Diverifikasi oleh CS',
-                        'notes'         => 'CS ' . $csName . ' memverifikasi transaksi ' . $transaksi->jenis . ' sebesar ' . $nominalText . '.',
+                        'user_id'       => $user->id,
+                        'title'         => 'Pembayaran Diverifikasi',
+                        'notes'         => "{$user->role} {$verifierName} memverifikasi transaksi {$locked->jenis} sebesar {$nominalText}.",
                         'status_before' => $prospek->status,
                         'status_after'  => $prospek->status,
                         'time'          => now(),
@@ -250,11 +260,10 @@ class VerifikasiController extends Controller
                 }
             }
 
-            // Notifikasi ke Sales bahwa pembayaran telah diverifikasi
             if ($sales) {
                 $message = $isClosing
-                    ? "Pembayaran {$nominalText} ({$transaksi->jenis}) untuk '{$prospek?->name}' telah diverifikasi oleh CS {$csName}. Prospek dinyatakan LUNAS (Closing)."
-                    : "Pembayaran {$nominalText} ({$transaksi->jenis}) untuk '{$prospek?->name}' telah disetujui & diverifikasi oleh CS {$csName}.";
+                    ? "Pembayaran {$nominalText} ({$locked->jenis}) untuk '{$prospek?->name}' telah diverifikasi oleh {$verifierName}. Prospek dinyatakan LUNAS (Closing)."
+                    : "Pembayaran {$nominalText} ({$locked->jenis}) untuk '{$prospek?->name}' telah disetujui & diverifikasi oleh {$verifierName}.";
 
                 $sales->notify(new \App\Notifications\CrmActivityNotification(
                     title: 'Pembayaran Diverifikasi!',
@@ -262,12 +271,11 @@ class VerifikasiController extends Controller
                     type: 'success',
                     link: '/prospek',
                     icon: '',
-                    senderName: $csName,
-                    senderRole: auth()->user()->role,
+                    senderName: $verifierName,
+                    senderRole: $user->role,
                     action: 'pembayaran_diverifikasi'
                 ));
 
-                // Jika Closing, evaluasi target Sales & notifikasi SPV
                 if ($isClosing) {
                     try {
                         $targetService = app(\App\Services\TargetAchievementService::class);
@@ -277,93 +285,104 @@ class VerifikasiController extends Controller
                     }
 
                     $spv = $sales->supervisor ?? ($prospek?->wilayah_id ? \App\Models\User::where('role', 'SPV')->where('wilayah_id', $prospek->wilayah_id)->first() : null);
-                    if ($spv && $spv->id !== auth()->id()) {
+                    if ($spv && $spv->id !== $user->id) {
                         $spv->notify(new \App\Notifications\CrmActivityNotification(
                             title: 'Closing Mahasiswa Baru!',
-                            message: "Pembayaran {$nominalText} untuk '{$prospek?->name}' telah diverifikasi oleh CS {$csName}. Prospek dari Sales {$sales->name} sah Closing (LUNAS).",
+                            message: "Pembayaran {$nominalText} untuk '{$prospek?->name}' telah diverifikasi oleh {$verifierName}. Prospek dari Sales {$sales->name} sah Closing (LUNAS).",
                             type: 'success',
                             link: '/spv/pipeline',
                             icon: '',
-                            senderName: $csName,
-                            senderRole: auth()->user()->role,
+                            senderName: $verifierName,
+                            senderRole: $user->role,
                             action: 'closing_verified_spv'
                         ));
                     }
                 }
             }
+
+            PaymentReceiptService::dispatchAfterCommit($locked, $user);
         });
 
-        return back()->with('success', 'Pembayaran berhasil diverifikasi. Prospek dinyatakan LUNAS / Closing.');
+        return back()->with('success', 'Pembayaran berhasil diverifikasi.');
     }
 
     /**
-     * CS menolak/mereject pembayaran.
+     * CS / HM / Admin menolak/mereject pembayaran offline dengan alasan.
      */
     public function reject(Request $request, Transaksi $transaksi): RedirectResponse
     {
         $userRole = strtoupper(auth()->user()->role ?? '');
-        if (in_array($userRole, ['CS', 'SALES'])) {
-            abort(403, 'Role ' . auth()->user()->role . ' tidak memiliki kewenangan untuk menolak pembayaran secara manual.');
-        }
-        abort_if(!in_array($userRole, ['ADMIN', 'HM', 'HEAD MARKETING']), 403);
+        abort_if(!in_array($userRole, ['CS', 'ADMIN', 'HM', 'HEAD MARKETING'], true), 403);
 
-        // Sales tidak boleh reject transaksinya sendiri
-        if (strtolower(auth()->user()->role) === 'sales' && auth()->id() === $transaksi->user_id) {
-            return back()->withErrors(['error' => 'Anda tidak boleh menolak transaksi yang Anda input sendiri.']);
+        if ($userRole === 'CS' && strtoupper((string) $transaksi->metode_pembayaran) === 'MIDTRANS') {
+            abort(403, 'Pembayaran Online tidak dapat ditolak manual oleh CS.');
         }
-
 
         // Gedung (FREE) tidak boleh ditolak
         if ($transaksi->jenis === 'Gedung' && (float)$transaksi->nominal == 0) {
             return back()->withErrors(['error' => 'Transaksi komponen Gedung bersifat FREE (Rp 0) dan tidak dapat ditolak.']);
         }
 
-        // Hanya bisa reject transaksi yang pending
-        if ($transaksi->payment_status !== Transaksi::STATUS_PENDING) {
+        if (!$transaksi->needsVerification()) {
             return back()->with('info', 'Transaksi ini sudah diproses sebelumnya.');
         }
 
-        $request->validate([
-            'rejection_reason' => 'nullable|string|max:500',
+        $validated = $request->validate([
+            'rejection_reason' => 'required|string|max:500',
         ]);
 
-        $transaksi->update([
-            'payment_status'   => Transaksi::STATUS_REJECTED,
-            'rejected_by'      => auth()->id(),
-            'rejected_at'      => now(),
-            'rejection_reason' => $request->rejection_reason,
-        ]);
+        $user = auth()->user();
 
-        $prospek = $transaksi->prospek;
-        if ($prospek) {
-            ProspekTimeline::create([
-                'prospek_id'    => $prospek->id,
-                'user_id'       => auth()->id(),
-                'title'         => 'Pembayaran Ditolak oleh CS',
-                'notes'         => 'CS ' . auth()->user()->name . ' menolak pembayaran ' . $transaksi->jenis
-                    . ($request->rejection_reason ? ' | Alasan: ' . $request->rejection_reason : ''),
-                'status_before' => $prospek->status,
-                'status_after'  => $prospek->status,
-                'time'          => now(),
+        DB::transaction(function () use ($transaksi, $user, $validated) {
+            $locked = Transaksi::lockForUpdate()->findOrFail($transaksi->id);
+            if (!$locked->needsVerification()) {
+                return;
+            }
+
+            $oldStatus = $locked->payment_status;
+            $locked->update([
+                'payment_status'   => Transaksi::STATUS_REJECTED,
+                'rejected_by'      => $user->id,
+                'rejected_at'      => now(),
+                'rejection_reason' => $validated['rejection_reason'],
             ]);
 
-            // Notifikasi ke Sales
-            $sales = $prospek->sales ?? ($prospek->sales_id ? \App\Models\User::find($prospek->sales_id) : null);
-            if ($sales) {
-                $nominalText = 'Rp ' . number_format((float)$transaksi->nominal, 0, ',', '.');
-                $sales->notify(new \App\Notifications\CrmActivityNotification(
-                    title: 'Pembayaran Ditolak',
-                    message: "Pembayaran {$nominalText} untuk '{$prospek->name}' ditolak oleh CS."
-                        . ($request->rejection_reason ? " Alasan: " . $request->rejection_reason : ''),
-                    type: 'error',
-                    link: '/prospek',
-                    icon: '',
-                    senderName: auth()->user()->name,
-                    senderRole: auth()->user()->role,
-                    action: 'pembayaran_ditolak'
-                ));
+            $locked->recordStatusChange(
+                $user,
+                $oldStatus,
+                Transaksi::STATUS_REJECTED,
+                $validated['rejection_reason']
+            );
+
+            $prospek = $locked->prospek;
+            if ($prospek) {
+                ProspekTimeline::create([
+                    'prospek_id'    => $prospek->id,
+                    'user_id'       => $user->id,
+                    'title'         => 'Pembayaran Ditolak',
+                    'notes'         => $user->role . ' ' . $user->name . ' menolak pembayaran ' . $locked->jenis
+                        . ' | Alasan: ' . $validated['rejection_reason'],
+                    'status_before' => $prospek->status,
+                    'status_after'  => $prospek->status,
+                    'time'          => now(),
+                ]);
+
+                $sales = $prospek->sales ?? ($prospek->sales_id ? \App\Models\User::find($prospek->sales_id) : null);
+                if ($sales) {
+                    $nominalText = 'Rp ' . number_format((float)$locked->nominal, 0, ',', '.');
+                    $sales->notify(new \App\Notifications\CrmActivityNotification(
+                        title: 'Pembayaran Ditolak',
+                        message: "Pembayaran {$nominalText} untuk '{$prospek->name}' ditolak. Alasan: {$validated['rejection_reason']}",
+                        type: 'error',
+                        link: '/prospek',
+                        icon: '',
+                        senderName: $user->name,
+                        senderRole: $user->role,
+                        action: 'pembayaran_ditolak'
+                    ));
+                }
             }
-        }
+        });
 
         return back()->with('success', 'Pembayaran berhasil ditolak.');
     }

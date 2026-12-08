@@ -78,9 +78,15 @@ class AdminKunjunganController extends Controller
             ];
         });
 
-        $salesList = User::where('role', 'Sales')->pluck('name')->prepend('Semua Sales');
+        $salesList = $kunjungan->pluck('sales')
+            ->filter(fn ($s) => is_string($s) && $s !== '' && $s !== '-')
+            ->unique()
+            ->sort()
+            ->values()
+            ->prepend('Semua Petugas');
+        $statusTindakLanjutOptions = Kunjungan::STATUS_TINDAK_LANJUT_OPTIONS;
 
-        return view('admin.kunjungan.index', compact('kunjungan', 'salesList'));
+        return view('admin.kunjungan.index', compact('kunjungan', 'salesList', 'statusTindakLanjutOptions'));
     }
 
     public function update(Request $request, Kunjungan $kunjungan)
@@ -92,19 +98,22 @@ class AdminKunjunganController extends Controller
         }
 
         $validated = $request->validate([
-            'tanggal'          => 'required|date',
-            'waktu'            => 'nullable|string',
-            'jenis'            => 'required|string|in:Sekolah,Perusahaan',
-            'tujuan_kunjungan' => 'required|string',
-            'nama_institusi'   => 'nullable|string',
-            'pic_name'         => 'nullable|string',
-            'pic_whatsapp'     => ['nullable', 'string', 'max:25', new \App\Rules\IndonesianWhatsApp(allowEmpty: true)],
-            'alamat'           => 'nullable|string',
-            'hasil'            => 'nullable|string',
-            'catatan'          => 'nullable|string',
-            'status'           => 'required|in:Menunggu,Proses,Selesai',
-            'dosen_pemateri'   => 'nullable|string|max:255',
-            'foto'             => 'nullable|image|mimes:jpg,jpeg|max:5120',
+            'tanggal'              => 'required|date',
+            'waktu'                => 'nullable|string',
+            'jenis'                => 'required|string|in:Sekolah,Perusahaan',
+            'tujuan_kunjungan'     => 'required|string',
+            'nama_institusi'       => 'nullable|string',
+            'pic_name'             => 'nullable|string',
+            'pihak_ditemui'        => 'nullable|string|max:255',
+            'pic_whatsapp'         => ['nullable', 'string', 'max:25', new \App\Rules\IndonesianWhatsApp(allowEmpty: true)],
+            'alamat'               => 'nullable|string',
+            'hasil'                => 'nullable|string',
+            'catatan'              => 'nullable|string',
+            'status'               => 'required|in:Menunggu,Proses,Selesai',
+            'status_tindak_lanjut' => ['nullable', 'string', \Illuminate\Validation\Rule::in(Kunjungan::STATUS_TINDAK_LANJUT_OPTIONS)],
+            'dosen_pemateri'       => 'nullable|string|max:255',
+            'foto'                 => 'nullable|image|mimes:jpg,jpeg|max:5120',
+            'lampiran'             => 'nullable|file|mimes:jpg,jpeg,png,pdf|max:5120',
         ]);
 
         if ($request->hasFile('foto') && $request->file('foto')->isValid()) {
@@ -112,6 +121,13 @@ class AdminKunjunganController extends Controller
                 \Storage::disk('public')->delete($kunjungan->foto_path);
             }
             $validated['foto_path'] = $request->file('foto')->store('kunjungan', 'public');
+        }
+
+        if ($request->hasFile('lampiran') && $request->file('lampiran')->isValid()) {
+            if ($kunjungan->lampiran_path) {
+                \Storage::disk('public')->delete($kunjungan->lampiran_path);
+            }
+            $validated['lampiran_path'] = $request->file('lampiran')->store('kunjungan', 'public');
         }
 
         if ($request->filled('tujuan_kunjungan') && !$request->filled('nama_institusi')) {

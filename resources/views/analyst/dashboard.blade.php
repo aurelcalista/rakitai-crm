@@ -75,6 +75,7 @@
             initialTotalPerusahaan: {{ $totalPerusahaan }},
             initialSekolahDihubungi: {{ $sekolahDihubungiCount }},
             initialRekapKunjungan: {{ json_encode($rekapKunjungan) }},
+            initialRekapEvent: {{ json_encode($rekapEvent ?? ['total_event' => 0, 'total_terdaftar' => 0, 'total_hadir' => 0, 'total_tidak_hadir' => 0, 'prospek_dari_event' => 0, 'list' => []]) }},
             initialSegProdi: {{ json_encode($segmentasiProdi) }},
             initialSegKelas: {{ json_encode($segmentasiKelas) }},
             initialSegJalur: {{ json_encode($segmentasiJalur) }},
@@ -1750,6 +1751,89 @@
             </div>
         </div>
 
+        <!-- SECTION 13: REKAP EVENT, ABSENSI QR & PROSPEK DARI EVENT -->
+        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                <div>
+                    <h3 class="text-xs sm:text-sm font-bold text-slate-900 uppercase tracking-wider">Rekap Event, Absensi QR &amp; Prospek Dari Kegiatan</h3>
+                    <p class="text-xs text-slate-500 mt-0.5">Peserta terdaftar, partisipan hasil scan QR Event, dan prospek yang masuk otomatis dari absensi acara.</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <a :href="getExportUrl('event')" class="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 text-xs font-semibold">
+                        Export Event (.xlsx)
+                    </a>
+                    <a href="{{ route('events.rekap.index') }}" class="px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 text-xs font-semibold">
+                        Buka Rekap Event Lengkap &rarr;
+                    </a>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+                <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+                    <span class="block text-[10px] font-bold text-slate-400 uppercase">Total Event</span>
+                    <span class="text-lg font-extrabold text-slate-900" x-text="Number(rekapEvent.total_event || 0).toLocaleString('id-ID')"></span>
+                </div>
+                <div class="p-3.5 rounded-xl bg-blue-50 border border-blue-200/80">
+                    <span class="block text-[10px] font-bold text-blue-600 uppercase">Total Terdaftar</span>
+                    <span class="text-lg font-extrabold text-blue-800" x-text="Number(rekapEvent.total_terdaftar || 0).toLocaleString('id-ID')"></span>
+                </div>
+                <div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200/80">
+                    <span class="block text-[10px] font-bold text-emerald-600 uppercase">Hadir (Scan QR)</span>
+                    <span class="text-lg font-extrabold text-emerald-800" x-text="Number(rekapEvent.total_hadir || 0).toLocaleString('id-ID')"></span>
+                </div>
+                <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200/80">
+                    <span class="block text-[10px] font-bold text-amber-600 uppercase">Tidak Hadir</span>
+                    <span class="text-lg font-extrabold text-amber-800" x-text="Number(rekapEvent.total_tidak_hadir || 0).toLocaleString('id-ID')"></span>
+                </div>
+                <div class="p-3.5 rounded-xl bg-indigo-50 border border-indigo-200/80">
+                    <span class="block text-[10px] font-bold text-indigo-600 uppercase">Prospek Dari Acara</span>
+                    <span class="text-lg font-extrabold text-indigo-800" x-text="Number(rekapEvent.prospek_dari_event || 0).toLocaleString('id-ID')"></span>
+                </div>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs">
+                    <thead>
+                        <tr class="bg-slate-50 border-b border-slate-200 text-[10px] font-bold text-slate-500 uppercase">
+                            <th class="py-2.5 px-3">Nama Event</th>
+                            <th class="py-2.5 px-3">Tanggal &amp; Lokasi</th>
+                            <th class="py-2.5 px-3 text-center">Terdaftar</th>
+                            <th class="py-2.5 px-3 text-center">Hadir QR</th>
+                            <th class="py-2.5 px-3 text-center">% Hadir QR</th>
+                            <th class="py-2.5 px-3 text-center">Prospek Terhubung</th>
+                            <th class="py-2.5 px-3 text-right">Detail</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        <template x-if="!rekapEvent.list || rekapEvent.list.length === 0">
+                            <tr>
+                                <td colspan="7" class="py-6 text-center text-slate-400">Belum ada data kegiatan pada rentang filter aktif.</td>
+                            </tr>
+                        </template>
+                        <template x-for="ev in (rekapEvent.list || [])" :key="ev.id">
+                            <tr class="hover:bg-slate-50/70">
+                                <td class="py-2.5 px-3">
+                                    <div class="font-bold text-slate-900" x-text="ev.name"></div>
+                                    <div class="text-[10px] text-slate-400" x-text="ev.jenis"></div>
+                                </td>
+                                <td class="py-2.5 px-3">
+                                    <div class="font-medium text-slate-700" x-text="ev.tanggal"></div>
+                                    <div class="text-[10px] text-slate-400" x-text="ev.lokasi"></div>
+                                </td>
+                                <td class="py-2.5 px-3 text-center font-bold text-blue-700" x-text="ev.terdaftar"></td>
+                                <td class="py-2.5 px-3 text-center font-bold text-emerald-700" x-text="ev.hadir"></td>
+                                <td class="py-2.5 px-3 text-center font-semibold text-slate-700" x-text="ev.persentase + '%'"></td>
+                                <td class="py-2.5 px-3 text-center font-bold text-indigo-700" x-text="ev.prospek_linked"></td>
+                                <td class="py-2.5 px-3 text-right">
+                                    <a :href="ev.detail_url" class="text-indigo-600 font-semibold hover:underline">Lihat</a>
+                                </td>
+                            </tr>
+                        </template>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
     </div>
 
     <!-- Alpine.js & Chart.js Controller Script -->
@@ -1778,6 +1862,7 @@
                 totalPerusahaan: config.initialTotalPerusahaan || 0,
                 sekolahDihubungiCount: config.initialSekolahDihubungi,
                 rekapKunjungan: config.initialRekapKunjungan || { total_kunjungan: 0, total_sekolah: 0, total_perusahaan: 0, total_selesai: 0, per_role: [], list: [] },
+                rekapEvent: config.initialRekapEvent || { total_event: 0, total_terdaftar: 0, total_hadir: 0, total_tidak_hadir: 0, prospek_dari_event: 0, list: [] },
                 kunjunganTab: 'all',
                 kunjunganRoleFilter: 'all',
                 segmentasiProdi: config.initialSegProdi,
@@ -1915,6 +2000,7 @@
                             this.totalPerusahaan = data.totalPerusahaan;
                             this.sekolahDihubungiCount = data.sekolahDihubungiCount;
                             this.rekapKunjungan = data.rekapKunjungan || { total_kunjungan: 0, total_sekolah: 0, total_perusahaan: 0, total_selesai: 0, per_role: [], list: [] };
+                            this.rekapEvent = data.rekapEvent || { total_event: 0, total_terdaftar: 0, total_hadir: 0, total_tidak_hadir: 0, prospek_dari_event: 0, list: [] };
                             this.segmentasiProdi = data.segmentasiProdi;
                             this.segmentasiKelas = data.segmentasiKelas;
                             this.segmentasiJalur = data.segmentasiJalur;

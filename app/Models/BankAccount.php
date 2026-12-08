@@ -10,9 +10,11 @@ class BankAccount extends Model
     use HasFactory;
 
     protected $fillable = [
+        'method_type',
         'bank_name',
         'account_number',
         'account_name',
+        'institution_name',
         'is_active',
         'notes',
     ];

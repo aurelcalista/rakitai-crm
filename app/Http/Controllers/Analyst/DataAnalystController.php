@@ -59,23 +59,23 @@ class DataAnalystController extends Controller
         if (!empty($filters['from_date']) && !empty($filters['to_date'])) {
             $kontakBaruCount = $kontakBaruQuery->whereBetween('prospeks.created_at', [$filters['from_date'] . ' 00:00:00', $filters['to_date'] . ' 23:59:59'])->count();
         } else {
-            $kontakBaruCount = (clone $baseQuery)->whereIn('status', ['BARU', 'KONTAK'])->count();
+            $kontakBaruCount = (clone $baseQuery)->whereIn('prospeks.status', ['BARU', 'KONTAK'])->count();
         }
 
         // Formulir & Lunas
-        $formulirCount = (clone $baseQuery)->whereIn('status', ['FORMULIR', 'BERKAS', 'CLOSING', 'LUNAS'])->count();
-        $berkasCount = (clone $baseQuery)->whereIn('status', ['BERKAS', 'CLOSING', 'LUNAS'])->count();
-        $lunasCount = (clone $baseQuery)->where('status', 'LUNAS')->count();
-        $lostCount = (clone $baseQuery)->whereIn('status', ['DINGIN', 'NO RESPON', 'CANCEL'])->count();
+        $formulirCount = (clone $baseQuery)->whereIn('prospeks.status', ['FORMULIR', 'BERKAS', 'CLOSING', 'LUNAS'])->count();
+        $berkasCount = (clone $baseQuery)->whereIn('prospeks.status', ['BERKAS', 'CLOSING', 'LUNAS'])->count();
+        $lunasCount = (clone $baseQuery)->where('prospeks.status', 'LUNAS')->count();
+        $lostCount = (clone $baseQuery)->whereIn('prospeks.status', ['DINGIN', 'NO RESPON', 'CANCEL'])->count();
 
         // Follow-Up & Responsiveness Metrics (Dihitung dari Awal)
         $belumFollowUpCount = (clone $baseQuery)
-            ->where('follow_up_count', 0)
-            ->whereNotIn('status', ['LUNAS', 'CANCEL'])
+            ->where('prospeks.follow_up_count', 0)
+            ->whereNotIn('prospeks.status', ['LUNAS', 'CANCEL'])
             ->count();
 
         $sudahFollowUpCount = (clone $baseQuery)->where(function ($q) {
-            $q->where('follow_up_count', '>', 0)
+            $q->where('prospeks.follow_up_count', '>', 0)
               ->orHas('followUps');
         })->count();
 
@@ -84,10 +84,10 @@ class DataAnalystController extends Controller
             $q->whereIn('prospeks.status', ['PROSPEK', 'HOT PROSPEK', 'FORMULIR', 'BERKAS', 'CLOSING', 'LUNAS', 'HANGAT', 'PANAS'])
               ->orWhereHas('followUps', function ($fq) {
                   $fq->where(function ($sq) {
-                      $sq->whereIn('hasil', ['Dijawab', 'Tertarik & Minta Brosur', 'Jadwalkan Kunjungan', 'FORMULIR'])
+                      $sq->whereIn('follow_ups.hasil', ['Dijawab', 'Tertarik & Minta Brosur', 'Jadwalkan Kunjungan', 'FORMULIR'])
                          ->orWhere(function ($ssq) {
-                             $ssq->whereNotNull('hasil')
-                                 ->whereNotIn('hasil', ['Tidak Dijawab', 'Belum Respon']);
+                             $ssq->whereNotNull('follow_ups.hasil')
+                                 ->whereNotIn('follow_ups.hasil', ['Tidak Dijawab', 'Belum Respon']);
                          });
                   });
               });
@@ -156,11 +156,11 @@ class DataAnalystController extends Controller
             $transaksiQuery->whereDate('transaksis.tanggal', '<=', $filters['to_date']);
         }
 
-        $transaksiFormulirCount = (clone $transaksiQuery)->where('jenis', 'Beli Formulir')->count();
-        $transaksiFormulirNominal = (clone $transaksiQuery)->where('jenis', 'Beli Formulir')->sum('nominal');
+        $transaksiFormulirCount = (clone $transaksiQuery)->where('transaksis.jenis', 'Beli Formulir')->count();
+        $transaksiFormulirNominal = (clone $transaksiQuery)->where('transaksis.jenis', 'Beli Formulir')->sum('transaksis.nominal');
 
-        $transaksiTermin1Count = (clone $transaksiQuery)->where('jenis', 'Pembayaran Termin 1')->count();
-        $transaksiTermin1Nominal = (clone $transaksiQuery)->where('jenis', 'Pembayaran Termin 1')->sum('nominal');
+        $transaksiTermin1Count = (clone $transaksiQuery)->where('transaksis.jenis', 'Pembayaran Termin 1')->count();
+        $transaksiTermin1Nominal = (clone $transaksiQuery)->where('transaksis.jenis', 'Pembayaran Termin 1')->sum('transaksis.nominal');
 
         $totalRevenueValid = $transaksiFormulirNominal + $transaksiTermin1Nominal;
 
@@ -168,7 +168,7 @@ class DataAnalystController extends Controller
         $pembayaranPerProdi = (clone $transaksiQuery)
             ->join('prospeks', 'transaksis.prospek_id', '=', 'prospeks.id')
             ->leftJoin('prodis', 'prospeks.prodi_id', '=', 'prodis.id')
-            ->selectRaw('COALESCE(prodis.nama, "Prodi Lainnya") as nama_prodi, SUM(transaksis.nominal) as total_nominal, COUNT(transaksis.id) as total_transaksi')
+            ->selectRaw("COALESCE(prodis.nama, 'Prodi Lainnya') as nama_prodi, SUM(transaksis.nominal) as total_nominal, COUNT(transaksis.id) as total_transaksi")
             ->groupBy('nama_prodi')
             ->orderByDesc('total_nominal')
             ->take(6)
@@ -177,8 +177,8 @@ class DataAnalystController extends Controller
         // Rincian Transaksi Pendaftar & Pembayaran Terverifikasi (Monitoring & Evaluasi Data Analyst)
         $transaksiList = (clone $transaksiQuery)
             ->with(['prospek.prodi', 'prospek.sales', 'verifier'])
-            ->orderByDesc('tanggal')
-            ->orderByDesc('id')
+            ->orderByDesc('transaksis.tanggal')
+            ->orderByDesc('transaksis.id')
             ->take(20)
             ->get()
             ->map(function ($t) {
@@ -202,39 +202,46 @@ class DataAnalystController extends Controller
         // ──────────────────────────────────────────────────────────────
         // 4. PERFORMA SALES & TIM (100% DINAMIS TERFILTER)
         // ──────────────────────────────────────────────────────────────
-        $salesQuery = User::where('role', 'Sales')
-            ->where('status', 'Aktif')
+        $salesQuery = User::where('users.role', 'Sales')
+            ->where('users.status', 'Aktif')
             ->with(['supervisor', 'wilayah']);
 
         if (!empty($filters['wilayah_id']) && $filters['wilayah_id'] !== 'all') {
-            $salesQuery->where('wilayah_id', $filters['wilayah_id']);
+            $salesQuery->where('users.wilayah_id', $filters['wilayah_id']);
         }
         if (!empty($filters['sales_id']) && $filters['sales_id'] !== 'all') {
-            $salesQuery->where('id', $filters['sales_id']);
+            $salesQuery->where('users.id', $filters['sales_id']);
         }
 
         $isSqlite = DB::connection()->getDriverName() === 'sqlite';
-        $diffRaw = $isSqlite
-            ? 'AVG((julianday(follow_ups.created_at) - julianday(prospeks.created_at)) * 24) as avg_hours'
-            : 'AVG(TIMESTAMPDIFF(HOUR, prospeks.created_at, follow_ups.created_at)) as avg_hours';
+        $firstDiffRaw = $isSqlite
+            ? 'AVG((julianday(ffu.first_fu_at) - julianday(prospeks.created_at)) * 24) as avg_hours'
+            : 'AVG(TIMESTAMPDIFF(HOUR, prospeks.created_at, ffu.first_fu_at)) as avg_hours';
 
         $salesList = $salesQuery->get()
-            ->map(function ($s) use ($baseQuery, $diffRaw) {
+            ->map(function ($s) use ($baseQuery, $firstDiffRaw) {
                 $prospeks = (clone $baseQuery)->where('prospeks.sales_id', $s->id);
 
                 $totalKontak = (clone $prospeks)->count();
                 $formulir = (clone $prospeks)->whereIn('prospeks.status', ['FORMULIR', 'BERKAS', 'CLOSING', 'LUNAS'])->count();
                 $lunas = (clone $prospeks)->where('prospeks.status', 'LUNAS')->count();
-                
+
+                // Filter follow_ups.user_id dipertahankan agar aktivitas & kecepatan respon
+                // mencerminkan kinerja aktual Sales ybs (bukan follow-up yang dilakukan SPV/CS).
                 $followUpCount = FollowUp::where('follow_ups.user_id', $s->id)
                     ->whereIn('follow_ups.prospek_id', (clone $prospeks)->select('prospeks.id'))
                     ->count();
 
-                // First response speed
-                $firstFollowUps = FollowUp::where('follow_ups.user_id', $s->id)
-                    ->join('prospeks', 'follow_ups.prospek_id', '=', 'prospeks.id')
+                // Kecepatan respon pertama: ambil timestamp follow-up pertama (MIN) per prospek oleh Sales ini
+                $firstSub = FollowUp::where('follow_ups.user_id', $s->id)
                     ->whereIn('follow_ups.prospek_id', (clone $prospeks)->select('prospeks.id'))
-                    ->selectRaw($diffRaw)
+                    ->selectRaw('follow_ups.prospek_id, MIN(follow_ups.created_at) as first_fu_at')
+                    ->groupBy('follow_ups.prospek_id');
+
+                $firstFollowUps = DB::query()
+                    ->fromSub($firstSub, 'ffu')
+                    ->join('prospeks', 'ffu.prospek_id', '=', 'prospeks.id')
+                    ->selectRaw($firstDiffRaw)
                     ->value('avg_hours');
 
                 $avgResponseHours = $firstFollowUps !== null ? round((float) $firstFollowUps, 1) : null;
@@ -260,20 +267,20 @@ class DataAnalystController extends Controller
         // ──────────────────────────────────────────────────────────────
         // 4b. PERFORMA SELURUH TIM CS (CUSTOMER SERVICE)
         // ──────────────────────────────────────────────────────────────
-        $csQuery = User::where('role', 'CS')
-            ->where('status', 'Aktif')
+        $csQuery = User::where('users.role', 'CS')
+            ->where('users.status', 'Aktif')
             ->with(['wilayah']);
 
         if (!empty($filters['wilayah_id']) && $filters['wilayah_id'] !== 'all') {
             $wId = $filters['wilayah_id'];
             $csQuery->where(function ($q) use ($wId) {
-                $q->where('wilayah_id', $wId)
-                  ->orWhereHas('activeWilayahes', fn($wq) => $wq->where('wilayah_id', $wId));
+                $q->where('users.wilayah_id', $wId)
+                  ->orWhereHas('activeWilayahes', fn($wq) => $wq->where('wilayahs.id', $wId));
             });
         }
 
         $csList = $csQuery->get()
-            ->map(function ($cs) use ($baseQuery, $diffRaw) {
+            ->map(function ($cs) use ($baseQuery, $firstDiffRaw) {
                 // Prospek yang dialihkan/ditangani oleh CS ini
                 $csProspeks = (clone $baseQuery)->where('prospeks.cs_id', $cs->id);
 
@@ -286,23 +293,28 @@ class DataAnalystController extends Controller
                     ->whereIn('follow_ups.prospek_id', (clone $baseQuery)->select('prospeks.id'))
                     ->count();
 
-                // Kecepatan respon CS sejak handover
-                $firstCsFollowUps = FollowUp::where('follow_ups.user_id', $cs->id)
-                    ->join('prospeks', 'follow_ups.prospek_id', '=', 'prospeks.id')
+                // Kecepatan respon pertama CS
+                $firstCsSub = FollowUp::where('follow_ups.user_id', $cs->id)
                     ->whereIn('follow_ups.prospek_id', (clone $csProspeks)->select('prospeks.id'))
-                    ->selectRaw($diffRaw)
+                    ->selectRaw('follow_ups.prospek_id, MIN(follow_ups.created_at) as first_fu_at')
+                    ->groupBy('follow_ups.prospek_id');
+
+                $firstCsFollowUps = DB::query()
+                    ->fromSub($firstCsSub, 'ffu')
+                    ->join('prospeks', 'ffu.prospek_id', '=', 'prospeks.id')
+                    ->selectRaw($firstDiffRaw)
                     ->value('avg_hours');
 
                 $avgResponseHours = $firstCsFollowUps !== null ? round((float) $firstCsFollowUps, 1) : null;
                 $konversi = $totalKontak > 0 ? round(($lunas / $totalKontak) * 100, 1) : 0;
 
                 // Verifikasi Pembayaran Transaksi oleh CS ini
-                $verifikasiCount = Transaksi::where('verified_by', $cs->id)
-                    ->whereIn('prospek_id', (clone $baseQuery)->select('prospeks.id'))
+                $verifikasiCount = Transaksi::where('transaksis.verified_by', $cs->id)
+                    ->whereIn('transaksis.prospek_id', (clone $baseQuery)->select('prospeks.id'))
                     ->count();
-                $verifikasiNominal = Transaksi::where('verified_by', $cs->id)
-                    ->whereIn('prospek_id', (clone $baseQuery)->select('prospeks.id'))
-                    ->sum('nominal');
+                $verifikasiNominal = Transaksi::where('transaksis.verified_by', $cs->id)
+                    ->whereIn('transaksis.prospek_id', (clone $baseQuery)->select('prospeks.id'))
+                    ->sum('transaksis.nominal');
 
                 return [
                     'id'                 => $cs->id,
@@ -328,10 +340,10 @@ class DataAnalystController extends Controller
         // ──────────────────────────────────────────────────────────────
         $sumberAnalysis = collect(Prospek::SOURCES)
             ->map(function ($src) use ($baseQuery) {
-                $q = (clone $baseQuery)->where('source', $src);
+                $q = (clone $baseQuery)->where('prospeks.source', $src);
                 $kontak = (clone $q)->count();
-                $formulir = (clone $q)->whereIn('status', ['FORMULIR', 'BERKAS', 'CLOSING', 'LUNAS'])->count();
-                $lunas = (clone $q)->where('status', 'LUNAS')->count();
+                $formulir = (clone $q)->whereIn('prospeks.status', ['FORMULIR', 'BERKAS', 'CLOSING', 'LUNAS'])->count();
+                $lunas = (clone $q)->where('prospeks.status', 'LUNAS')->count();
                 $konversi = $kontak > 0 ? round(($lunas / $kontak) * 100, 1) : 0;
 
                 return [
@@ -354,7 +366,7 @@ class DataAnalystController extends Controller
         // ──────────────────────────────────────────────────────────────
         $sekolahQuery = Sekolah::query();
         if (!empty($filters['wilayah_id']) && $filters['wilayah_id'] !== 'all') {
-            $sekolahQuery->where('wilayah_id', $filters['wilayah_id']);
+            $sekolahQuery->where('sekolahs.wilayah_id', $filters['wilayah_id']);
         }
         $totalSekolah = (clone $sekolahQuery)->count();
         $totalPerusahaan = Perusahaan::count();
@@ -372,7 +384,7 @@ class DataAnalystController extends Controller
                 $q->whereIn('prospeks.id', (clone $baseQuery)->select('prospeks.id'));
             },
             'prospeks as total_lunas' => function ($q) use ($baseQuery) {
-                $q->whereIn('prospeks.id', (clone $baseQuery)->select('prospeks.id'))->where('status', 'LUNAS');
+                $q->whereIn('prospeks.id', (clone $baseQuery)->select('prospeks.id'))->where('prospeks.status', 'LUNAS');
             }
         ])
             ->orderByDesc('total_prospek')
@@ -382,7 +394,7 @@ class DataAnalystController extends Controller
         // ──────────────────────────────────────────────────────────────
         // 6b. REKAP DATA KUNJUNGAN SEKOLAH & PERUSAHAAN (SEMUA ROLE)
         // ──────────────────────────────────────────────────────────────
-        $kunjunganBaseQuery = Kunjungan::with(['sales', 'sekolah', 'perusahaan']);
+        $kunjunganBaseQuery = Kunjungan::with(['sales', 'user', 'sekolah', 'perusahaan']);
 
         if (!empty($filters['from_date'])) {
             $kunjunganBaseQuery->whereDate('kunjungans.tanggal', '>=', $filters['from_date']);
@@ -391,14 +403,18 @@ class DataAnalystController extends Controller
             $kunjunganBaseQuery->whereDate('kunjungans.tanggal', '<=', $filters['to_date']);
         }
         if (!empty($filters['sales_id']) && $filters['sales_id'] !== 'all') {
-            $kunjunganBaseQuery->where('kunjungans.sales_id', $filters['sales_id']);
+            $sId = $filters['sales_id'];
+            $kunjunganBaseQuery->where(function ($sq) use ($sId) {
+                $sq->where('kunjungans.sales_id', $sId)->orWhere('kunjungans.user_id', $sId);
+            });
         }
         if (!empty($filters['wilayah_id']) && $filters['wilayah_id'] !== 'all') {
             $wId = $filters['wilayah_id'];
             $kunjunganBaseQuery->where(function ($wq) use ($wId) {
-                $wq->whereHas('sekolah', fn($sq) => $sq->where('wilayah_id', $wId))
-                   ->orWhereHas('perusahaan', fn($pq) => $pq->where('wilayah_id', $wId))
-                   ->orWhereHas('sales', fn($uq) => $uq->where('wilayah_id', $wId));
+                $wq->whereHas('sekolah', fn($sq) => $sq->where('sekolahs.wilayah_id', $wId))
+                   ->orWhereHas('perusahaan', fn($pq) => $pq->where('perusahaans.wilayah_id', $wId))
+                   ->orWhereHas('sales', fn($uq) => $uq->where('users.wilayah_id', $wId))
+                   ->orWhereHas('user', fn($uq) => $uq->where('users.wilayah_id', $wId));
             });
         }
 
@@ -412,14 +428,14 @@ class DataAnalystController extends Controller
 
         // Rekap Kunjungan per Role Petugas (diambil dari data semua role yang melakukan kunjungan)
         $kunjunganPerRole = (clone $kunjunganBaseQuery)
-            ->join('users', 'kunjungans.sales_id', '=', 'users.id')
-            ->selectRaw('
+            ->join('users', DB::raw('COALESCE(kunjungans.user_id, kunjungans.sales_id)'), '=', 'users.id')
+            ->selectRaw("
                 users.role,
                 COUNT(kunjungans.id) as total_kunjungan,
-                SUM(CASE WHEN kunjungans.jenis = \'Sekolah\' THEN 1 ELSE 0 END) as total_sekolah,
-                SUM(CASE WHEN kunjungans.jenis IN (\'Perusahaan\', \'Corporate\') THEN 1 ELSE 0 END) as total_perusahaan,
-                SUM(CASE WHEN kunjungans.status IN (\'Selesai\', \'Terverifikasi\') OR kunjungans.status_verifikasi = \'Terverifikasi\' THEN 1 ELSE 0 END) as total_selesai
-            ')
+                SUM(CASE WHEN kunjungans.jenis = 'Sekolah' THEN 1 ELSE 0 END) as total_sekolah,
+                SUM(CASE WHEN kunjungans.jenis IN ('Perusahaan', 'Corporate') THEN 1 ELSE 0 END) as total_perusahaan,
+                SUM(CASE WHEN kunjungans.status IN ('Selesai', 'Terverifikasi') OR kunjungans.status_verifikasi = 'Terverifikasi' THEN 1 ELSE 0 END) as total_selesai
+            ")
             ->groupBy('users.role')
             ->orderByDesc('total_kunjungan')
             ->get()
@@ -436,14 +452,15 @@ class DataAnalystController extends Controller
 
         // Riwayat data kunjungan riil untuk tabel eksplorasi rekap
         $rekapKunjunganList = (clone $kunjunganBaseQuery)
-            ->orderByDesc('tanggal')
-            ->orderByDesc('id')
+            ->orderByDesc('kunjungans.tanggal')
+            ->orderByDesc('kunjungans.id')
             ->take(50)
             ->get()
             ->map(function ($k) {
                 $instName = $k->nama_institusi
                     ?: ($k->jenis === 'Sekolah' ? $k->sekolah?->nama : $k->perusahaan?->nama)
                     ?: 'Institusi';
+                $officer = $k->petugas_user;
 
                 return [
                     'id'             => $k->id,
@@ -453,8 +470,8 @@ class DataAnalystController extends Controller
                     'waktu'          => $k->waktu ? substr($k->waktu, 0, 5) : '-',
                     'jenis'          => in_array($k->jenis, ['Perusahaan', 'Corporate']) ? 'Perusahaan' : 'Sekolah',
                     'nama_institusi' => $instName,
-                    'petugas_name'   => $k->sales?->name ?? 'Petugas Kunjungan',
-                    'petugas_role'   => $k->sales?->role ?? 'Sales',
+                    'petugas_name'   => $officer?->name ?? 'Petugas Kunjungan',
+                    'petugas_role'   => $officer?->role ?? 'Sales',
                     'tujuan'         => $k->tujuan_kunjungan ?: '-',
                     'hasil'          => $k->hasil ?: '-',
                     'status'         => $k->status_verifikasi === 'Terverifikasi' ? 'Terverifikasi' : ($k->status ?: 'Menunggu'),
@@ -477,31 +494,31 @@ class DataAnalystController extends Controller
         // ──────────────────────────────────────────────────────────────
         // 7. AKTIVITAS & KUALITAS DATA OPERASIONAL
         // ──────────────────────────────────────────────────────────────
-        // Duplikat nomor WhatsApp dalam hasil filter
-        $duplicateWaCount = (clone $baseQuery)
-            ->whereNotNull('whatsapp')
-            ->where('whatsapp', '!=', '')
-            ->select('whatsapp')
-            ->groupBy('whatsapp')
-            ->havingRaw('COUNT(*) > 1')
-            ->count();
+        // Duplikat nomor WhatsApp dalam hasil filter (hitung jumlah nomor WA unik yang muncul > 1 kali)
+        $duplicateWaSub = (clone $baseQuery)
+            ->whereNotNull('prospeks.whatsapp')
+            ->where('prospeks.whatsapp', '!=', '')
+            ->select('prospeks.whatsapp')
+            ->groupBy('prospeks.whatsapp')
+            ->havingRaw('COUNT(*) > 1');
+        $duplicateWaCount = DB::query()->fromSub($duplicateWaSub, 'dup_wa')->count();
 
         // Data prospek yang belum lengkap
         $incompleteDataCount = (clone $baseQuery)->where(function ($q) {
             $q
-                ->whereNull('whatsapp')
-                ->orWhere('whatsapp', '')
-                ->orWhereNull('prodi_id')
-                ->orWhereNull('source')
+                ->whereNull('prospeks.whatsapp')
+                ->orWhere('prospeks.whatsapp', '')
+                ->orWhereNull('prospeks.prodi_id')
+                ->orWhereNull('prospeks.source')
                 ->orWhere(function ($sq) {
-                    $sq->whereNull('sekolah_id')->whereNull('perusahaan_id');
+                    $sq->whereNull('prospeks.sekolah_id')->whereNull('prospeks.perusahaan_id');
                 });
         })->count();
 
         // Riwayat follow-up terbaru (Read-only feed)
-        $recentFollowUps = FollowUp::whereIn('prospek_id', (clone $baseQuery)->select('prospeks.id'))
+        $recentFollowUps = FollowUp::whereIn('follow_ups.prospek_id', (clone $baseQuery)->select('prospeks.id'))
             ->with(['prospek', 'user'])
-            ->latest()
+            ->latest('follow_ups.created_at')
             ->take(5)
             ->get();
 
@@ -527,7 +544,7 @@ class DataAnalystController extends Controller
         $statusMasterList = ['BARU', 'KONTAK', 'PROSPEK', 'HOT PROSPEK', 'FORMULIR', 'BERKAS', 'LUNAS', 'NO RESPON', 'DINGIN', 'CANCEL'];
         $statusSummary = [];
         foreach ($statusMasterList as $st) {
-            $countSt = (clone $baseQuery)->where('status', $st)->count();
+            $countSt = (clone $baseQuery)->where('prospeks.status', $st)->count();
             if ($countSt > 0 || in_array($st, ['BARU', 'KONTAK', 'PROSPEK', 'HOT PROSPEK', 'FORMULIR', 'BERKAS', 'LUNAS', 'NO RESPON'])) {
                 $statusSummary[] = [
                     'status' => $st,
@@ -574,7 +591,7 @@ class DataAnalystController extends Controller
         // Segmentasi Prodi
         $segmentasiProdi = (clone $baseQuery)
             ->leftJoin('prodis', 'prospeks.prodi_id', '=', 'prodis.id')
-            ->selectRaw('COALESCE(prodis.nama, "Belum Memilih Prodi") as nama_prodi, COUNT(prospeks.id) as total')
+            ->selectRaw("COALESCE(prodis.nama, 'Belum Memilih Prodi') as nama_prodi, COUNT(prospeks.id) as total")
             ->groupBy('nama_prodi')
             ->orderByDesc('total')
             ->take(6)
@@ -582,20 +599,20 @@ class DataAnalystController extends Controller
 
         // Segmentasi Kelas (Reguler vs Karyawan)
         $segmentasiKelas = [
-            'Reguler' => (clone $baseQuery)->where('kelas', 'Reguler')->count(),
-            'Karyawan' => (clone $baseQuery)->where('kelas', 'Karyawan')->count(),
+            'Reguler' => (clone $baseQuery)->where('prospeks.kelas', 'Reguler')->count(),
+            'Karyawan' => (clone $baseQuery)->where('prospeks.kelas', 'Karyawan')->count(),
         ];
 
         // Segmentasi Jalur (Melalui Sales vs Tanpa Sales/Direct)
         $segmentasiJalur = [
-            'sales' => (clone $baseQuery)->whereNotNull('sales_id')->count(),
-            'direct' => (clone $baseQuery)->whereNull('sales_id')->count(),
+            'sales' => (clone $baseQuery)->whereNotNull('prospeks.sales_id')->count(),
+            'direct' => (clone $baseQuery)->whereNull('prospeks.sales_id')->count(),
         ];
 
         // Segmentasi Wilayah Domisili (Kota/Kabupaten)
         $segmentasiWilayah = (clone $baseQuery)
             ->leftJoin('wilayahs', 'prospeks.wilayah_id', '=', 'wilayahs.id')
-            ->selectRaw('COALESCE(wilayahs.nama, "Luar Wilayah Terdaftar") as nama_wilayah, COUNT(prospeks.id) as total')
+            ->selectRaw("COALESCE(wilayahs.nama, 'Luar Wilayah Terdaftar') as nama_wilayah, COUNT(prospeks.id) as total")
             ->groupBy('nama_wilayah')
             ->orderByDesc('total')
             ->take(6)
@@ -603,10 +620,10 @@ class DataAnalystController extends Controller
 
         // Segmentasi Gelombang Pendaftaran
         $segmentasiGelombang = (clone $baseQuery)
-            ->whereNotNull('gelombang')
-            ->where('gelombang', '!=', '')
-            ->selectRaw('gelombang, COUNT(prospeks.id) as total')
-            ->groupBy('gelombang')
+            ->whereNotNull('prospeks.gelombang')
+            ->where('prospeks.gelombang', '!=', '')
+            ->selectRaw('prospeks.gelombang, COUNT(prospeks.id) as total')
+            ->groupBy('prospeks.gelombang')
             ->orderByDesc('total')
             ->get();
 
@@ -614,6 +631,75 @@ class DataAnalystController extends Controller
         // DATASET VISUALISASI GRAFIK INTERAKTIF (CHART.JS)
         // ──────────────────────────────────────────────────────────────
         $chartsData = $this->buildChartsData($baseQuery, $filters, $funnelData, $salesList);
+
+        // ──────────────────────────────────────────────────────────────
+        // 13. REKAP EVENT & ABSENSI QR TERHUBUNG PROSPEK (v2.2.0)
+        // ──────────────────────────────────────────────────────────────
+        $eventQuery = \App\Models\Event::query()
+            ->with(['type', 'penanggungJawab', 'eo'])
+            ->withCount([
+                'participants',
+                'attendedParticipants',
+                'participants as linked_prospeks_count' => fn($q) => $q->whereNotNull('prospek_id'),
+                'sourceProspeks',
+            ]);
+        if (!empty($filters['ta']) && $filters['ta'] !== 'all') {
+            $taVal = $filters['ta'];
+            $taId = is_numeric($taVal)
+                ? (int) $taVal
+                : \App\Models\TahunAkademik::where('nama', $taVal)->value('id');
+            if ($taId) {
+                $eventQuery->where(function ($q) use ($taId) {
+                    $q->where('events.academic_year_id', $taId)->orWhereNull('events.academic_year_id');
+                });
+            }
+        }
+        if (!empty($filters['from_date'])) {
+            $from = $filters['from_date'];
+            $eventQuery->where(function ($q) use ($from) {
+                $q->whereDate('events.tanggal', '>=', $from)
+                  ->orWhere(fn($sub) => $sub->whereNull('events.tanggal')->whereDate('events.tanggal_mulai', '>=', $from));
+            });
+        }
+        if (!empty($filters['to_date'])) {
+            $to = $filters['to_date'];
+            $eventQuery->where(function ($q) use ($to) {
+                $q->whereDate('events.tanggal', '<=', $to)
+                  ->orWhere(fn($sub) => $sub->whereNull('events.tanggal')->whereDate('events.tanggal_mulai', '<=', $to));
+            });
+        }
+
+        $eventModels = (clone $eventQuery)
+            ->orderByDesc('events.tanggal')
+            ->orderByDesc('events.id')
+            ->get();
+
+        $prospekDariEventCount = (clone $baseQuery)->whereNotNull('prospeks.source_event_id')->count();
+
+        $rekapEvent = [
+            'total_event'          => $eventModels->count(),
+            'total_terdaftar'      => (int) $eventModels->sum(fn($e) => $e->effective_registered_count),
+            'total_hadir'          => (int) $eventModels->sum(fn($e) => $e->attended_count),
+            'total_tidak_hadir'    => (int) $eventModels->sum(fn($e) => $e->absent_count),
+            'prospek_dari_event'   => $prospekDariEventCount,
+            'list'                 => $eventModels->take(10)->map(function ($e) {
+                return [
+                    'id'              => $e->id,
+                    'name'            => $e->name ?: ($e->nama ?: '-'),
+                    'jenis'           => $e->type?->nama ?? 'Kegiatan PMB',
+                    'tanggal'         => $e->tanggal ? Carbon::parse($e->tanggal)->format('d M Y') : ($e->tanggal_mulai ? Carbon::parse($e->tanggal_mulai)->format('d M Y') : '-'),
+                    'lokasi'          => $e->lokasi ?: '-',
+                    'pj'              => $e->penanggung_jawab_label,
+                    'terdaftar'       => $e->effective_registered_count,
+                    'hadir'           => $e->attended_count,
+                    'tidak_hadir'     => $e->absent_count,
+                    'persentase'      => $e->attendance_percentage,
+                    'prospek_linked'  => (int) ($e->linked_prospeks_count ?? 0),
+                    'qr_code'         => $e->qr_code,
+                    'detail_url'      => route('events.rekap.show', $e->id),
+                ];
+            })->values()->toArray(),
+        ];
 
         // ──────────────────────────────────────────────────────────────
         // DROPDOWN FILTER OPTIONS
@@ -669,6 +755,7 @@ class DataAnalystController extends Controller
                 'sekolahDihubungiCount' => $sekolahDihubungiCount,
                 'topSekolah'            => $topSekolah,
                 'rekapKunjungan'        => $rekapKunjungan,
+                'rekapEvent'            => $rekapEvent,
                 'segmentasiProdi'       => $segmentasiProdi,
                 'segmentasiKelas'       => $segmentasiKelas,
                 'segmentasiJalur'       => $segmentasiJalur,
@@ -712,6 +799,7 @@ class DataAnalystController extends Controller
             'sekolahBelumDihubungiCount',
             'topSekolah',
             'rekapKunjungan',
+            'rekapEvent',
             'belumFollowUpCount',
             'sudahFollowUpCount',
             'sudahMeresponsCount',
@@ -749,15 +837,15 @@ class DataAnalystController extends Controller
             $search = '%' . trim($request->search) . '%';
             $query->where(function ($q) use ($search) {
                 $q
-                    ->where('name', 'like', $search)
-                    ->orWhere('whatsapp', 'like', $search)
-                    ->orWhere('pic', 'like', $search)
-                    ->orWhere('no_registrasi', 'like', $search)
-                    ->orWhere('gelombang', 'like', $search);
+                    ->where('prospeks.name', 'like', $search)
+                    ->orWhere('prospeks.whatsapp', 'like', $search)
+                    ->orWhere('prospeks.pic', 'like', $search)
+                    ->orWhere('prospeks.no_registrasi', 'like', $search)
+                    ->orWhere('prospeks.gelombang', 'like', $search);
             });
         }
 
-        $prospeks = $query->orderByDesc('created_at')->paginate(20)->withQueryString();
+        $prospeks = $query->orderByDesc('prospeks.created_at')->paginate(20)->withQueryString();
 
         $wilayahOptions = Wilayah::where('level', 'Kota/Kabupaten')->where('status', 'Aktif')->orderBy('nama')->get();
         $prodiOptions = Prodi::where('status', 'Aktif')->orderBy('nama')->get();
@@ -883,22 +971,22 @@ class DataAnalystController extends Controller
         $kontakToday     = (clone $scopedQuery)->whereBetween('prospeks.created_at', [$todayStart, $todayEnd])->count();
         $kontakYesterday = (clone $scopedQuery)->whereBetween('prospeks.created_at', [$yesterdayStart, $yesterdayEnd])->count();
 
-        $lunasToday     = (clone $scopedQuery)->where('status', 'LUNAS')->whereBetween('prospeks.updated_at', [$todayStart, $todayEnd])->count();
-        $lunasYesterday = (clone $scopedQuery)->where('status', 'LUNAS')->whereBetween('prospeks.updated_at', [$yesterdayStart, $yesterdayEnd])->count();
+        $lunasToday     = (clone $scopedQuery)->where('prospeks.status', 'LUNAS')->whereBetween('prospeks.updated_at', [$todayStart, $todayEnd])->count();
+        $lunasYesterday = (clone $scopedQuery)->where('prospeks.status', 'LUNAS')->whereBetween('prospeks.updated_at', [$yesterdayStart, $yesterdayEnd])->count();
 
         // 2. Minggu Ini vs Minggu Kemarin
         $kontakThisWeek = (clone $scopedQuery)->whereBetween('prospeks.created_at', [$thisWeekStart, $thisWeekEnd])->count();
         $kontakLastWeek = (clone $scopedQuery)->whereBetween('prospeks.created_at', [$lastWeekStart, $lastWeekEnd])->count();
 
-        $lunasThisWeek = (clone $scopedQuery)->where('status', 'LUNAS')->whereBetween('prospeks.updated_at', [$thisWeekStart, $thisWeekEnd])->count();
-        $lunasLastWeek = (clone $scopedQuery)->where('status', 'LUNAS')->whereBetween('prospeks.updated_at', [$lastWeekStart, $lastWeekEnd])->count();
+        $lunasThisWeek = (clone $scopedQuery)->where('prospeks.status', 'LUNAS')->whereBetween('prospeks.updated_at', [$thisWeekStart, $thisWeekEnd])->count();
+        $lunasLastWeek = (clone $scopedQuery)->where('prospeks.status', 'LUNAS')->whereBetween('prospeks.updated_at', [$lastWeekStart, $lastWeekEnd])->count();
 
         // 3. Bulan Ini vs Bulan Kemarin
         $kontakThisMonth = (clone $scopedQuery)->whereBetween('prospeks.created_at', [$thisMonthStart, $thisMonthEnd])->count();
         $kontakLastMonth = (clone $scopedQuery)->whereBetween('prospeks.created_at', [$lastMonthStart, $lastMonthEnd])->count();
 
-        $lunasThisMonth = (clone $scopedQuery)->where('status', 'LUNAS')->whereBetween('prospeks.updated_at', [$thisMonthStart, $thisMonthEnd])->count();
-        $lunasLastMonth = (clone $scopedQuery)->where('status', 'LUNAS')->whereBetween('prospeks.updated_at', [$lastMonthStart, $lastMonthEnd])->count();
+        $lunasThisMonth = (clone $scopedQuery)->where('prospeks.status', 'LUNAS')->whereBetween('prospeks.updated_at', [$thisMonthStart, $thisMonthEnd])->count();
+        $lunasLastMonth = (clone $scopedQuery)->where('prospeks.status', 'LUNAS')->whereBetween('prospeks.updated_at', [$lastMonthStart, $lastMonthEnd])->count();
 
         return [
             'today' => [
@@ -954,9 +1042,9 @@ class DataAnalystController extends Controller
             $trendLabels[] = $current->isoFormat('D MMM');
 
             $kontakDay  = (clone $baseQuery)->whereDate('prospeks.created_at', $dayStr)->count();
-            $formulirDay = (clone $baseQuery)->whereIn('status', ['FORMULIR', 'BERKAS', 'CLOSING', 'LUNAS'])
+            $formulirDay = (clone $baseQuery)->whereIn('prospeks.status', ['FORMULIR', 'BERKAS', 'CLOSING', 'LUNAS'])
                 ->whereDate('prospeks.updated_at', $dayStr)->count();
-            $lunasDay = (clone $baseQuery)->where('status', 'LUNAS')
+            $lunasDay = (clone $baseQuery)->where('prospeks.status', 'LUNAS')
                 ->whereDate('prospeks.updated_at', $dayStr)->count();
 
             $trendKontak[] = $kontakDay;

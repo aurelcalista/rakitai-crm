@@ -739,6 +739,7 @@ class VisitController extends Controller
             'photo'                    => $photoUrl,
             'notes'                    => $k->catatan ?? $k->hasil ?? '-',
             'status'                   => $k->status,
+            'status_tindak_lanjut'     => $k->status_tindak_lanjut ?? 'Perlu Tindak Lanjut',
             'status_lokasi'            => $k->status_lokasi ?? ($k->is_verified ? 'Valid' : 'Perlu Verifikasi'),
             'status_verifikasi'        => $k->status_verifikasi ?? ($k->is_verified ? 'Valid' : 'Perlu Verifikasi'),
             'jarak_meter'              => (float) ($k->jarak_meter ?? 0),

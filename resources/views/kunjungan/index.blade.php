@@ -26,6 +26,8 @@
         kunjunganFilter: 'all',
         filterStartDate: '',
         filterEndDate: '',
+        filterPetugas: 'all',
+        filterStatusTindakLanjut: 'all',
         visitsList: {{ json_encode($visits) }},
         selectedVisit: null,
         modalDetailVisit: false,
@@ -35,6 +37,10 @@
         lanjutanTarget: null,
         confirmDeleteModal: false,
         deleteVisitId: null,
+        get uniquePetugas() {
+            const seen = new Set();
+            return this.visitsList.map(v => v.sales).filter(name => name && name !== '-' && !seen.has(name) && seen.add(name));
+        },
         get filteredVisits() {
             return this.visitsList.filter(v => {
                 let matchType = true;
@@ -47,6 +53,16 @@
                     matchType = (v.type || '').toLowerCase() === this.kunjunganFilter.toLowerCase();
                 }
 
+                let matchPetugas = true;
+                if (this.filterPetugas !== 'all') {
+                    matchPetugas = (v.sales || '') === this.filterPetugas;
+                }
+
+                let matchTl = true;
+                if (this.filterStatusTindakLanjut !== 'all') {
+                    matchTl = (v.status_tindak_lanjut || 'Perlu Tindak Lanjut') === this.filterStatusTindakLanjut;
+                }
+
                 let matchDate = true;
                 if (this.filterStartDate && v.raw_date) {
                     matchDate = matchDate && (v.raw_date >= this.filterStartDate);
@@ -55,7 +71,7 @@
                     matchDate = matchDate && (v.raw_date <= this.filterEndDate);
                 }
 
-                return matchType && matchDate;
+                return matchType && matchPetugas && matchTl && matchDate;
             });
         }
     }">
@@ -71,6 +87,8 @@
                 <a 
                     :href="'{{ route('export.kunjungan') }}?' + new URLSearchParams(Object.fromEntries(Object.entries({
                         jenis: kunjunganFilter !== 'all' ? (kunjunganFilter === 'sekolah' ? 'Sekolah' : 'Corporate') : '',
+                        sales_id: filterPetugas !== 'all' ? filterPetugas : '',
+                        status_tindak_lanjut: filterStatusTindakLanjut !== 'all' ? filterStatusTindakLanjut : '',
                         start_date: filterStartDate || '',
                         end_date: filterEndDate || ''
                     }).filter(([_, v]) => v !== '' && v !== null && v !== undefined)))"
@@ -127,8 +145,20 @@
                 </button>
             </div>
 
-            <!-- Filter By Date -->
-            <div class="flex items-center gap-2">
+            <!-- Filter By Petugas, Tindak Lanjut & Date -->
+            <div class="flex flex-wrap items-center gap-2">
+                <select x-model="filterPetugas" class="px-2.5 py-1 text-xs rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none text-slate-700">
+                    <option value="all">Semua Petugas</option>
+                    <template x-for="pName in uniquePetugas" :key="pName">
+                        <option :value="pName" x-text="pName"></option>
+                    </template>
+                </select>
+                <select x-model="filterStatusTindakLanjut" class="px-2.5 py-1 text-xs rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none text-slate-700">
+                    <option value="all">Semua Status Tindak Lanjut</option>
+                    @foreach(\App\Models\Kunjungan::STATUS_TINDAK_LANJUT_OPTIONS as $tlOpt)
+                        <option value="{{ $tlOpt }}">{{ $tlOpt }}</option>
+                    @endforeach
+                </select>
                 <span class="text-slate-400 font-semibold uppercase text-[11px]">Rentang Tanggal:</span>
                 <input 
                     type="date" 
@@ -143,10 +173,10 @@
                     title="Tanggal Selesai"
                     class="px-2.5 py-1 text-xs rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 text-slate-700"
                 >
-                <template x-if="filterStartDate || filterEndDate">
+                <template x-if="filterStartDate || filterEndDate || filterPetugas !== 'all' || filterStatusTindakLanjut !== 'all'">
                     <button 
                         type="button" 
-                        @click="filterStartDate = ''; filterEndDate = ''" 
+                        @click="filterStartDate = ''; filterEndDate = ''; filterPetugas = 'all'; filterStatusTindakLanjut = 'all'" 
                         class="text-xs text-rose-600 hover:text-rose-700 font-semibold cursor-pointer px-1.5 py-0.5 rounded hover:bg-rose-50"
                     >
                         Reset

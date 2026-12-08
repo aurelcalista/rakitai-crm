@@ -30,6 +30,8 @@ Route::match(['get', 'post'], '/logout', [AuthController::class, 'logout'])->nam
 // ──────────────────────────────────────────────────────────────────
 Route::get('/presensi', [\App\Http\Controllers\QuickContactController::class, 'create'])->name('kontak-cepat');
 Route::post('/presensi', [\App\Http\Controllers\QuickContactController::class, 'store'])->name('kontak-cepat.store');
+Route::get('/presensi/qr/{qrCode}', [\App\Http\Controllers\QuickContactController::class, 'createFromQr'])->name('presensi.qr');
+Route::post('/presensi/qr/{qrCode}', [\App\Http\Controllers\QuickContactController::class, 'storeFromQr'])->name('presensi.qr.submit');
 
 Route::get('/presensi-corporate', [\App\Http\Controllers\QuickContactController::class, 'createCorporate'])->name('kontak-cepat.corporate');
 Route::post('/presensi-corporate', [\App\Http\Controllers\QuickContactController::class, 'storeCorporate'])->name('kontak-cepat.store-corporate');
@@ -81,6 +83,8 @@ Route::prefix('pmb')->name('pmb.')->group(function () {
         Route::get('/ujian',     [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'ujian'])->name('ujian');
         Route::get('/bayar',     [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'bayar'])->name('bayar');
         Route::get('/pembayaran', [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'bayar'])->name('pembayaran');
+        Route::post('/pembayaran/offline', [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'submitOfflinePayment'])->name('pembayaran.offline');
+        Route::post('/pembayaran/{transaksi}/upload-proof', [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'uploadOfflineProof'])->name('pembayaran.upload-proof');
         Route::post('/voucher/apply', [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'applyVoucher'])->name('voucher.apply');
         Route::post('/voucher/remove', [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'removeVoucher'])->name('voucher.remove');
         Route::get('/bantuan',   [\App\Http\Controllers\Pmb\CamabaPortalController::class, 'bantuan'])->name('bantuan');
@@ -299,7 +303,10 @@ Route::middleware('auth')->group(function () {
     Route::middleware(['role:Admin,HM,SPV,EO,Data Analyst'])->prefix('events')->name('events.')->group(function () {
         Route::get('/rekap', [\App\Http\Controllers\EventRecapController::class, 'index'])->name('rekap.index');
         Route::get('/rekap/export', [\App\Http\Controllers\EventRecapController::class, 'export'])->name('rekap.export');
+        Route::get('/rekap/{event}', [\App\Http\Controllers\EventRecapController::class, 'show'])->name('rekap.show');
         Route::put('/rekap/{event}', [\App\Http\Controllers\EventRecapController::class, 'updateRecap'])->name('rekap.update');
+        Route::post('/rekap/{event}/participants', [\App\Http\Controllers\EventRecapController::class, 'registerParticipant'])->name('rekap.participants.store');
+        Route::post('/rekap/{event}/scan-qr', [\App\Http\Controllers\EventRecapController::class, 'scanQrCheckIn'])->name('rekap.scan-qr');
     });
 
     // ──────────────────────────────────────────────────────────────
@@ -370,8 +377,11 @@ Route::middleware('auth')->group(function () {
         Route::post('tahun-akademik/{tahunAkademik}/deactivate', [\App\Http\Controllers\Admin\AdminMasterDataController::class, 'deactivateTahunAkademik'])->name('tahun-akademik.deactivate');
         Route::delete('tahun-akademik/{tahunAkademik}',          [\App\Http\Controllers\Admin\AdminMasterDataController::class, 'destroyTahunAkademik'])->name('tahun-akademik.destroy');
 
-        // Master Rekening Bank (Pembayaran CRM)
+        // Master Rekening Bank & Metode Pembayaran (Pembayaran CRM)
         Route::post('bank-accounts/{bankAccount}/toggle-status', [\App\Http\Controllers\Admin\AdminBankAccountController::class, 'toggleStatus'])->name('bank-accounts.toggle-status');
+        Route::post('bank-accounts/methods', [\App\Http\Controllers\Admin\AdminBankAccountController::class, 'storePaymentMethod'])->name('bank-accounts.methods.store');
+        Route::put('bank-accounts/methods/{paymentMethod}', [\App\Http\Controllers\Admin\AdminBankAccountController::class, 'updatePaymentMethod'])->name('bank-accounts.methods.update');
+        Route::post('bank-accounts/methods/{paymentMethod}/toggle', [\App\Http\Controllers\Admin\AdminBankAccountController::class, 'togglePaymentMethod'])->name('bank-accounts.methods.toggle');
         Route::resource('bank-accounts', \App\Http\Controllers\Admin\AdminBankAccountController::class)->except(['create', 'show', 'edit']);
 
         // Kelola Kalender Kerja
@@ -494,6 +504,7 @@ Route::middleware('auth')->group(function () {
         Route::post('/pembayaran/{id}/verify',        [\App\Http\Controllers\Pmb\PmbPembayaranController::class, 'verify'])->name('pembayaran.verify');
         Route::post('/pembayaran/{id}/reject',        [\App\Http\Controllers\Pmb\PmbPembayaranController::class, 'reject'])->name('pembayaran.reject');
         Route::post('/pembayaran/{id}/sync',          [\App\Http\Controllers\Pmb\PmbPembayaranController::class, 'sync'])->name('pembayaran.sync');
+        Route::post('/pembayaran/{id}/send-receipt',  [\App\Http\Controllers\Pmb\PmbPembayaranController::class, 'resendReceipt'])->name('pembayaran.send-receipt');
 
         // Hapus Data & Trash Data Pembayaran PMB (Admin & CS)
         Route::middleware(['role:Admin,CS'])->group(function () {
@@ -528,6 +539,7 @@ Route::middleware('auth')->group(function () {
     })->middleware(['auth', 'role:Admin,HM,CS']);
     Route::get('/profil',           [CrmController::class, 'profilIndex'])->name('profil.index');
     Route::post('/profil',          [CrmController::class, 'profilUpdate'])->name('profil.update');
+    Route::get('/pmb/pembayaran/proof/{transaksi}', [\App\Http\Controllers\Pmb\PmbPembayaranController::class, 'viewProof'])->name('pmb.pembayaran.proof');
     Route::post('/profil/password', [CrmController::class, 'profilPasswordUpdate'])->name('profil.password.update');
     Route::get('/pengaturan',       [CrmController::class, 'pengaturanIndex'])->name('pengaturan.index');
     Route::post('/pengaturan/terima-kasih', [CrmController::class, 'updateTerimaKasihSettings'])->name('pengaturan.update-terima-kasih');

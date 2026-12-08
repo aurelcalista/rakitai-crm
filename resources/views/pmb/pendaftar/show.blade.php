@@ -86,7 +86,7 @@
             try {
                 const data = await this.ensureCheckout();
                 if (typeof window.snap === 'undefined') {
-                    this.showToast('Midtrans Snap SDK gagal dimuat. Periksa koneksi internet.', 'error');
+                    this.showToast('Layanan pembayaran online gagal dimuat. Periksa koneksi internet.', 'error');
                     return;
                 }
                 const token = data.snap_token;
@@ -112,7 +112,7 @@
                     }
                 });
             } catch (e) {
-                this.showToast(e.message || 'Gagal membuka Midtrans Snap.', 'error');
+                this.showToast(e.message || 'Gagal membuka popup pembayaran online.', 'error');
             }
         },
 
@@ -495,7 +495,7 @@
                                         @click="payWithSnap()"
                                         :disabled="isProcessingMidtrans"
                                         class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 active:scale-[0.98] text-white shadow-xs transition disabled:opacity-50 cursor-pointer"
-                                        title="Buka popup Midtrans Snap untuk pembayaran langsung di tempat"
+                                        title="Buka popup Pembayaran Online untuk pembayaran langsung di tempat"
                                     >
                                         <svg x-show="isProcessingMidtrans" class="animate-spin h-3.5 w-3.5 text-white" fill="none" viewBox="0 0 24 24">
                                             <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
@@ -504,7 +504,7 @@
                                         <svg x-show="!isProcessingMidtrans" class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
                                         </svg>
-                                        <span>Bayar via Snap</span>
+                                        <span>Bayar Online</span>
                                     </button>
 
                                     <!-- Salin Link -->

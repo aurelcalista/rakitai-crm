@@ -204,7 +204,7 @@
         <div class="p-5 rounded-2xl bg-blue-50 border border-blue-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
                 <h4 class="text-sm font-bold text-blue-900">Lanjutkan Proses Pembayaran</h4>
-                <p class="text-xs text-blue-700 mt-0.5">Biaya di atas sesuai program studi pilihan Anda dan diproses aman via Midtrans.</p>
+                <p class="text-xs text-blue-700 mt-0.5">Biaya di atas sesuai program studi pilihan Anda dan diproses aman melalui sistem Pembayaran Online &amp; Keuangan resmi UCIC.</p>
             </div>
             @if($isPaid)
                 <span class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 text-white">

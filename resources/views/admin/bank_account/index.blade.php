@@ -187,6 +187,47 @@
             </div>
         </div>
 
+        {{-- Pengaturan Metode Pembayaran (Online, Transfer Bank, Offline/Kasir) --}}
+        @if(isset($paymentMethods) && $paymentMethods->isNotEmpty())
+        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+            <div class="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                    <h3 class="text-sm font-bold text-slate-900">Pengaturan Metode Pembayaran (Aktif / Nonaktif)</h3>
+                    <p class="text-[11px] text-slate-500 mt-0.5">Aktifkan atau nonaktifkan kanal pembayaran Online, Transfer Bank, dan Pembayaran Offline/Kasir. Metode nonaktif otomatis disembunyikan dari halaman checkout Camaba.</p>
+                </div>
+            </div>
+            <div class="p-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                @foreach($paymentMethods as $pm)
+                    <div class="p-4 rounded-xl border {{ $pm->is_active ? 'border-emerald-200 bg-emerald-50/20' : 'border-slate-200 bg-slate-50/60 opacity-80' }} flex flex-col justify-between gap-3 text-xs">
+                        <div>
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="font-bold text-slate-900 text-sm">{{ $pm->name }}</span>
+                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {{ $pm->is_active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600' }}">
+                                    {{ $pm->is_active ? 'Aktif' : 'Nonaktif' }}
+                                </span>
+                            </div>
+                            <div class="text-[10px] text-slate-400 uppercase font-semibold mt-0.5">{{ $pm->category }} • {{ $pm->code }}</div>
+                            @if($pm->description)
+                                <p class="text-[11px] text-slate-600 mt-1.5">{{ $pm->description }}</p>
+                            @endif
+                            @if($pm->institution_name)
+                                <p class="text-[10px] text-slate-500 mt-1">Institusi: <strong>{{ $pm->institution_name }}</strong></p>
+                            @endif
+                        </div>
+                        <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/70">
+                            <form action="{{ route('admin.bank-accounts.methods.toggle', $pm->id) }}" method="POST" class="inline">
+                                @csrf
+                                <button type="submit" class="px-3 py-1.5 rounded-lg font-bold text-[11px] transition cursor-pointer {{ $pm->is_active ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200' : 'bg-emerald-600 hover:bg-emerald-700 text-white' }}">
+                                    {{ $pm->is_active ? 'Nonaktifkan Metode' : 'Aktifkan Metode' }}
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                @endforeach
+            </div>
+        </div>
+        @endif
+
         {{-- Filters & Search --}}
         <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col sm:flex-row gap-3">
             <div class="relative flex-1">
@@ -355,6 +396,16 @@
                     <form action="{{ route('admin.bank-accounts.store') }}" method="POST" class="space-y-4">
                         @csrf
                         <div>
+                            <label class="block text-xs font-bold text-slate-700 mb-1">Jenis Saluran</label>
+                            <select name="method_type" class="w-full text-xs px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-600 transition">
+                                <option value="bank_transfer">Transfer Bank</option>
+                                <option value="offline_cash">Pembayaran Offline / Kasir Kampus</option>
+                                <option value="virtual_account">Virtual Account</option>
+                                <option value="qris">QRIS</option>
+                                <option value="ewallet">E-Wallet</option>
+                            </select>
+                        </div>
+                        <div>
                             <label class="block text-xs font-bold text-slate-700 mb-1">Nama Bank <span class="text-rose-500">*</span></label>
                             <input type="text" name="bank_name" list="bankListSuggestions" required placeholder="Contoh: Bank Mandiri, BCA, BNI..." class="w-full text-xs px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-600 transition">
                             <datalist id="bankListSuggestions">
@@ -379,6 +430,11 @@
                         <div>
                             <label class="block text-xs font-bold text-slate-700 mb-1">Atas Nama (A/N) <span class="text-rose-500">*</span></label>
                             <input type="text" name="account_name" required placeholder="Contoh: Universitas Catur Insan Cendekia" class="w-full text-xs px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-600 transition">
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 mb-1">Nama Institusi / Yayasan (Opsional)</label>
+                            <input type="text" name="institution_name" placeholder="Contoh: Yayasan Catur Insan Cendekia / Kampus UCIC" class="w-full text-xs px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-600 transition">
                         </div>
 
                         <div>
@@ -440,6 +496,11 @@
                         <div>
                             <label class="block text-xs font-bold text-slate-700 mb-1">Atas Nama (A/N) <span class="text-rose-500">*</span></label>
                             <input type="text" name="account_name" x-model="selectedBank.account_name" required placeholder="Nama pemilik rekening" class="w-full text-xs px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-600 transition">
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 mb-1">Nama Institusi / Yayasan (Opsional)</label>
+                            <input type="text" name="institution_name" x-model="selectedBank.institution_name" placeholder="Nama yayasan / kampus" class="w-full text-xs px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-600 transition">
                         </div>
 
                         <div>

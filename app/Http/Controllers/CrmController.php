@@ -1757,6 +1757,8 @@ class CrmController extends Controller
 
     public function prospekStore(Request $request)
     {
+        \Illuminate\Support\Facades\Gate::authorize('create', Prospek::class);
+
         if ($request->filled('whatsapp')) {
             $rawWa = preg_replace('/[^0-9]/', '', (string)$request->whatsapp);
             $cleanWa = preg_replace('/^(62|0)+/', '', $rawWa);
@@ -1931,6 +1933,8 @@ class CrmController extends Controller
      */
     public function prospekPresensiManual(Request $request)
     {
+        \Illuminate\Support\Facades\Gate::authorize('create', Prospek::class);
+
         if ($request->filled('no_whatsapp')) {
             $rawWa = preg_replace('/[^0-9]/', '', (string)$request->no_whatsapp);
             $cleanWa = preg_replace('/^(62|0)+/', '', $rawWa);

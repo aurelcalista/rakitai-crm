@@ -1552,8 +1552,18 @@ class MidtransService
                     'payment_type' => $paymentType,
                 ]);
 
+                $transaksi->recordStatusChange(
+                    null,
+                    $oldPaymentStatus,
+                    Transaksi::STATUS_VERIFIED,
+                    'Terverifikasi otomatis melalui Pembayaran Online (' . ($paymentType ?: 'Gateway') . ')'
+                );
+
                 // Notifikasi ke seluruh role yang berwenang (Admin, CS, HM, SPV, Sales)
                 PaymentNotificationService::notifyAllRoles($transaksi, 'verified');
+
+                // Kirim email bukti pembayaran otomatis setelah commit
+                PaymentReceiptService::dispatchAfterCommit($transaksi, null);
 
                 return [
                     'status'         => 'success',
@@ -1565,6 +1575,15 @@ class MidtransService
 
             // Kasus 2: Pembayaran PENDING
             if ($transactionStatus === 'pending') {
+                if ($oldPaymentStatus === Transaksi::STATUS_VERIFIED) {
+                    return [
+                        'status'         => 'already_verified',
+                        'order_id'       => $transaksi->order_id,
+                        'payment_status' => Transaksi::STATUS_VERIFIED,
+                        'message'        => 'Transaksi sudah terverifikasi sebelumnya; status pending diabaikan.',
+                    ];
+                }
+
                 $transaksi->update([
                     'payment_status'   => Transaksi::STATUS_PENDING,
                     'payment_type'     => $paymentType,

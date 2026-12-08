@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Services\GeoLocationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 
 class MobileFormController extends Controller
@@ -64,6 +65,8 @@ class MobileFormController extends Controller
             return redirect()->guest(route('login'))->with('error', 'Silakan login terlebih dahulu untuk mengakses formulir lapangan.');
         }
 
+        Gate::forUser($user)->authorize('create', Prospek::class);
+
         $sekolahs = Sekolah::where('status', 'Aktif')->orderBy('nama')->get();
         $perusahaans = Perusahaan::where('status', 'Aktif')->orderBy('nama')->get();
         $prodis = Prodi::where('status', 'Aktif')->orderBy('nama')->get();
@@ -91,6 +94,8 @@ class MobileFormController extends Controller
             }
             abort(401, 'Sesi tidak valid atau telah berakhir. Akses form lapangan memerlukan autentikasi yang sah.');
         }
+
+        Gate::forUser($user)->authorize('create', Prospek::class);
 
         if ($request->filled('whatsapp')) {
             $request->merge(['whatsapp' => \App\Support\WhatsAppHelper::prepareForValidation($request->whatsapp)]);
@@ -177,6 +182,8 @@ class MobileFormController extends Controller
             return redirect()->guest(route('login'))->with('error', 'Silakan login terlebih dahulu untuk mengakses formulir kunjungan.');
         }
 
+        Gate::forUser($user)->authorize('create', Kunjungan::class);
+
         $prospekQuery = Prospek::where('type', 'Sekolah');
         if ($user && $user->role === 'Sales') {
             $prospekQuery->where('sales_id', $user->id);
@@ -214,6 +221,8 @@ class MobileFormController extends Controller
             }
             abort(401, 'Sesi tidak valid atau telah berakhir. Akses form lapangan memerlukan autentikasi yang sah.');
         }
+
+        Gate::forUser($user)->authorize('create', Kunjungan::class);
 
         if ($request->filled('pic_whatsapp')) {
             $request->merge(['pic_whatsapp' => \App\Support\WhatsAppHelper::prepareForValidation($request->pic_whatsapp)]);
@@ -332,13 +341,8 @@ class MobileFormController extends Controller
             $namaInstitusi = $request->jenis . ' Kunjungan Lapangan';
         }
 
-        // Resolve sales handler with role authorization (only SPV/Admin/HM can assign subordinate sales)
-        if (in_array($user->role, ['SPV', 'Admin', 'Head Marketing', 'HM']) && $request->filled('sales_id')) {
-            $targetSales = User::where('role', 'Sales')->where('status', 'Aktif')->find($request->sales_id);
-            $salesId = $targetSales ? $targetSales->id : $user->id;
-        } else {
-            $salesId = $user->id;
-        }
+        // Petugas dicatat otomatis dari user yang login di sisi server, bukan dari input form
+        $salesId = $user->id;
 
         $nomor = 'KNJ-M-' . $salesId . '-' . now()->format('YmdHis');
 
@@ -355,25 +359,29 @@ class MobileFormController extends Controller
         $firstProdiId = $prodiIds[0] ?? $request->input('prodi_id') ?? 1;
 
         $kunjungan = Kunjungan::create([
-            'nomor'                 => $nomor,
-            'tanggal'               => $request->tanggal,
-            'waktu'                 => now()->format('H:i:s'),
-            'sales_id'              => $salesId,
-            'prodi_id'              => $firstProdiId,
-            'prodi_ids'             => !empty($prodiIds) ? $prodiIds : [$firstProdiId],
-            'jenis'                 => $request->jenis,
-            'tujuan_id'             => $tujuanId,
-            'tujuan_kunjungan'      => $namaInstitusi,
-            'hasil'                 => 'Kunjungan Lapangan Mobile: ' . $namaInstitusi,
-            'catatan'               => $request->catatan,
-            'status'                => 'Selesai',
-            'status_verifikasi'     => 'Valid',
-            'is_verified'           => true,
-            'academic_year_id'      => $activeTa?->id,
-            'nama_institusi'        => $namaInstitusi,
-            'alamat'                => $request->alamat,
-            'lokasi_penugasan'      => $request->lokasi_penugasan ?? 'Check-in Mobile GPS',
-            'pic_name'              => $request->pic_name,
+            'prospek_id'               => $request->filled('prospek_id') ? (int) $request->prospek_id : null,
+            'nomor'                    => $nomor,
+            'tanggal'                  => $request->tanggal,
+            'waktu'                    => now()->format('H:i:s'),
+            'sales_id'                 => $salesId,
+            'user_id'                  => $user->id,
+            'prodi_id'                 => $firstProdiId,
+            'prodi_ids'                => !empty($prodiIds) ? $prodiIds : [$firstProdiId],
+            'jenis'                    => $request->jenis,
+            'tujuan_id'                => $tujuanId,
+            'tujuan_kunjungan'         => $request->input('tujuan_kunjungan') ?: $namaInstitusi,
+            'hasil'                    => $request->input('hasil') ?: ('Kunjungan Lapangan Mobile: ' . $namaInstitusi),
+            'catatan'                  => $request->catatan,
+            'status'                   => 'Selesai',
+            'status_tindak_lanjut'     => $request->input('status_tindak_lanjut') ?: 'Perlu Tindak Lanjut',
+            'status_verifikasi'        => 'Valid',
+            'is_verified'              => true,
+            'academic_year_id'         => $activeTa?->id,
+            'nama_institusi'           => $namaInstitusi,
+            'alamat'                   => $request->alamat,
+            'lokasi_penugasan'         => $request->lokasi_penugasan ?? 'Check-in Mobile GPS',
+            'pic_name'                 => $request->pic_name,
+            'pihak_ditemui'            => $request->input('pihak_ditemui') ?: $request->pic_name,
             'pic_whatsapp'          => \App\Support\WhatsAppHelper::formatForDatabase($request->pic_whatsapp),
             'foto_path'             => $fotoPath,
             'lat'                   => $request->lat,

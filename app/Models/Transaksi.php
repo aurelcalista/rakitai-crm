@@ -20,9 +20,10 @@ class Transaksi extends Model
     ];
 
     // Status verifikasi pembayaran
-    const STATUS_PENDING  = 'pending';
-    const STATUS_VERIFIED = 'verified';
-    const STATUS_REJECTED = 'rejected';
+    const STATUS_PENDING              = 'pending';
+    const STATUS_WAITING_VERIFICATION = 'menunggu_verifikasi';
+    const STATUS_VERIFIED             = 'verified';
+    const STATUS_REJECTED             = 'rejected';
 
     // Kategori transaksi resmi PMB & Legacy
     const KATEGORI_DP              = 'DP';
@@ -91,6 +92,19 @@ class Transaksi extends Model
         'notes',
         'academic_year_id',
         'metode_pembayaran',
+        'payment_channel',
+        'payment_method_id',
+        'bank_account_id',
+        'snapshot_method_name',
+        'snapshot_bank_name',
+        'snapshot_account_number',
+        'snapshot_account_name',
+        'snapshot_institution_name',
+        'payment_proof_path',
+        'payment_proof_original_name',
+        'payment_proof_uploaded_at',
+        'submitted_at',
+        'catatan_pembayar',
         'payment_type',
         'payment_status',
         'fraud_status',
@@ -145,19 +159,69 @@ class Transaksi extends Model
     }
 
     protected $casts = [
-        'selected_items'   => 'array',
-        'tanggal'          => 'datetime',
-        'transaction_time' => 'datetime',
-        'verified_at'      => 'datetime',
-        'rejected_at'      => 'datetime',
+        'selected_items'            => 'array',
+        'tanggal'                   => 'datetime',
+        'transaction_time'          => 'datetime',
+        'verified_at'               => 'datetime',
+        'rejected_at'               => 'datetime',
+        'payment_proof_uploaded_at' => 'datetime',
+        'submitted_at'              => 'datetime',
     ];
 
     /**
-     * Apakah transaksi ini perlu verifikasi CS sebelum bisa Closing?
+     * Apakah transaksi ini perlu verifikasi CS/HM sebelum bisa Closing?
      */
     public function needsVerification(): bool
     {
-        return $this->payment_status === self::STATUS_PENDING;
+        return in_array($this->payment_status, [self::STATUS_PENDING, self::STATUS_WAITING_VERIFICATION], true);
+    }
+
+    public function isOfflinePayment(): bool
+    {
+        return !empty($this->payment_proof_path)
+            || in_array(strtolower((string) $this->payment_channel), ['manual', 'offline'], true)
+            || strtoupper((string) $this->metode_pembayaran) !== 'MIDTRANS';
+    }
+
+    public function statusLogs()
+    {
+        return $this->hasMany(TransaksiStatusLog::class, 'transaksi_id')->orderByDesc('created_at')->orderByDesc('id');
+    }
+
+    public function bankAccount()
+    {
+        return $this->belongsTo(BankAccount::class, 'bank_account_id');
+    }
+
+    public function paymentMethod()
+    {
+        return $this->belongsTo(PaymentMethod::class, 'payment_method_id');
+    }
+
+    public function emailLogs()
+    {
+        return $this->hasMany(PaymentEmailLog::class, 'transaksi_id')->orderByDesc('id');
+    }
+
+    public function latestReceiptEmailLog()
+    {
+        return $this->hasOne(PaymentEmailLog::class, 'transaksi_id')
+            ->where('email_type', PaymentEmailLog::TYPE_RECEIPT)
+            ->latestOfMany();
+    }
+
+    public function recordStatusChange(?User $actor, ?string $fromStatus, string $toStatus, ?string $reason = null, array $metadata = []): TransaksiStatusLog
+    {
+        return TransaksiStatusLog::create([
+            'transaksi_id' => $this->id,
+            'changed_by'   => $actor?->id,
+            'actor_role'   => $actor?->role,
+            'from_status'  => $fromStatus,
+            'to_status'    => $toStatus,
+            'reason'       => $reason,
+            'metadata'     => !empty($metadata) ? $metadata : null,
+            'created_at'   => now(),
+        ]);
     }
 
     /**
@@ -181,28 +245,35 @@ class Transaksi extends Model
      */
     public function getMetodeDetailAttribute(): string
     {
+        if (!empty($this->snapshot_method_name)) {
+            if (!empty($this->snapshot_bank_name)) {
+                return $this->snapshot_method_name . ' - ' . $this->snapshot_bank_name;
+            }
+            return $this->snapshot_method_name;
+        }
+
         $rawMetode = strtoupper(trim((string) $this->metode_pembayaran));
         $paymentType = strtolower(trim((string) $this->payment_type));
 
         return match (true) {
-            str_contains($paymentType, 'qris') => 'QRIS (Midtrans)',
-            str_contains($paymentType, 'gopay') => 'GoPay (Midtrans)',
-            str_contains($paymentType, 'shopee') => 'ShopeePay (Midtrans)',
-            str_contains($paymentType, 'echannel') || str_contains($paymentType, 'mandiri') => 'Mandiri VA (Midtrans)',
-            str_contains($paymentType, 'bca') => 'BCA VA (Midtrans)',
-            str_contains($paymentType, 'bni') => 'BNI VA (Midtrans)',
-            str_contains($paymentType, 'bri') => 'BRI VA (Midtrans)',
-            str_contains($paymentType, 'permata') => 'Permata VA (Midtrans)',
-            str_contains($paymentType, 'cimb') => 'CIMB VA (Midtrans)',
-            str_contains($paymentType, 'danamon') => 'Danamon VA (Midtrans)',
-            str_contains($paymentType, 'credit_card') => 'Kartu Kredit (Midtrans)',
-            str_contains($paymentType, 'cstore') || str_contains($paymentType, 'indomaret') || str_contains($paymentType, 'alfamart') => 'Gerai Retail (Midtrans)',
-            str_contains($paymentType, 'bank_transfer') || str_contains($paymentType, 'va') => 'Virtual Account (Midtrans)',
-            $rawMetode === 'MIDTRANS' && !empty($paymentType) => strtoupper($paymentType) . ' (Midtrans)',
-            $rawMetode === 'MIDTRANS' => 'Midtrans (Online)',
+            str_contains($paymentType, 'qris') => 'Pembayaran Online (QRIS)',
+            str_contains($paymentType, 'gopay') => 'Pembayaran Online (GoPay)',
+            str_contains($paymentType, 'shopee') => 'Pembayaran Online (ShopeePay)',
+            str_contains($paymentType, 'echannel') || str_contains($paymentType, 'mandiri') => 'Pembayaran Online (Mandiri VA)',
+            str_contains($paymentType, 'bca') => 'Pembayaran Online (BCA VA)',
+            str_contains($paymentType, 'bni') => 'Pembayaran Online (BNI VA)',
+            str_contains($paymentType, 'bri') => 'Pembayaran Online (BRI VA)',
+            str_contains($paymentType, 'permata') => 'Pembayaran Online (Permata VA)',
+            str_contains($paymentType, 'cimb') => 'Pembayaran Online (CIMB VA)',
+            str_contains($paymentType, 'danamon') => 'Pembayaran Online (Danamon VA)',
+            str_contains($paymentType, 'credit_card') => 'Pembayaran Online (Kartu Kredit)',
+            str_contains($paymentType, 'cstore') || str_contains($paymentType, 'indomaret') || str_contains($paymentType, 'alfamart') => 'Pembayaran Online (Gerai Retail)',
+            str_contains($paymentType, 'bank_transfer') || str_contains($paymentType, 'va') => 'Pembayaran Online (Virtual Account)',
+            $rawMetode === 'MIDTRANS' && !empty($paymentType) => 'Pembayaran Online (' . strtoupper($paymentType) . ')',
+            $rawMetode === 'MIDTRANS' => 'Pembayaran Online',
             $rawMetode === 'BANK_TRANSFER' => 'Transfer Bank',
             $rawMetode === 'TRANSFER_MANUAL' || str_contains($rawMetode, 'MANUAL') => 'Transfer Manual',
-            $rawMetode === 'OFFLINE' || str_contains($rawMetode, 'TUNAI') || str_contains($rawMetode, 'KASIR') => 'Kasir PMB / Tunai',
+            $rawMetode === 'OFFLINE' || $rawMetode === 'OFFLINE_CASH' || str_contains($rawMetode, 'TUNAI') || str_contains($rawMetode, 'KASIR') => 'Pembayaran Offline (Kasir Kampus)',
             isset(self::METODE_PEMBAYARAN[$this->metode_pembayaran]) => self::METODE_PEMBAYARAN[$this->metode_pembayaran],
             !empty($this->metode_pembayaran) => ucwords(str_replace('_', ' ', strtolower($this->metode_pembayaran))),
             default => 'Belum Memilih',

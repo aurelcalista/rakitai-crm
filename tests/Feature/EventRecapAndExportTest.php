@@ -202,4 +202,96 @@ class EventRecapAndExportTest extends TestCase
             ->put(route('events.rekap.update', $event), ['status' => 'Selesai'])
             ->assertStatus(403);
     }
+
+    public function test_event_qr_attendance_prevents_duplicates_links_prospek_and_updates_recap_and_analyst(): void
+    {
+        $event = Event::create([
+            'name'          => 'Open Campus QR 2026',
+            'nama'          => 'Open Campus QR 2026',
+            'type_id'       => $this->typeExpo->id,
+            'tanggal'       => '2026-11-25',
+            'waktu_mulai'   => '08:00',
+            'waktu_selesai' => '14:00',
+            'lokasi'        => 'Kampus Utama UCIC',
+            'eo_id'         => $this->eo->id,
+            'status'        => 'Sedang Berjalan',
+        ]);
+
+        $this->assertNotEmpty($event->qr_code);
+
+        // 1. Register two participants beforehand (1 stays absent, 1 scans QR later)
+        $this->actingAs($this->eo)->post(route('events.rekap.participants.store', $event), [
+            'nama'        => 'Budi Terdaftar',
+            'no_whatsapp' => '81234560001',
+            'asal_instansi' => 'SMAN 1 Cirebon',
+        ])->assertRedirect();
+
+        $this->actingAs($this->eo)->post(route('events.rekap.participants.store', $event), [
+            'nama'        => 'Siti Belum Scan',
+            'no_whatsapp' => '81234560002',
+            'asal_instansi' => 'SMAN 2 Cirebon',
+        ])->assertRedirect();
+
+        // 2. Budi scans QR twice via public QR route (repeat scan must NOT duplicate attendance)
+        $prodi = \App\Models\Prodi::create([
+            'kode' => 'TI', 'nama' => 'Teknik Informatika', 'jenjang' => 'S1', 'fakultas' => 'FTI', 'status' => 'Aktif',
+        ]);
+
+        $this->post(route('presensi.qr.submit', $event->qr_code), [
+            'jenis_instansi'  => 'Sekolah',
+            'sekolah_manual'  => 'SMAN 1 Cirebon',
+            'nama'            => 'Budi Terdaftar',
+            'no_whatsapp'     => '81234560001',
+            'prodi_id'        => (string) $prodi->id,
+            'kelas'           => 'Reguler',
+        ])->assertRedirect(route('kontak-cepat.terima-kasih'));
+
+        // Repeat scan via API scan-qr endpoint with wrong token fails, right token returns already_attended
+        $this->postJson('/api/v1/presensi/scan-qr', [
+            'qr_code'     => 'EVT-QR-INVALID-TOKEN',
+            'nama'        => 'Budi Terdaftar',
+            'no_whatsapp' => '81234560001',
+        ])->assertStatus(422);
+
+        $repeatRes = $this->postJson('/api/v1/presensi/scan-qr', [
+            'qr_code'     => $event->qr_code,
+            'nama'        => 'Budi Terdaftar',
+            'no_whatsapp' => '81234560001',
+        ]);
+        $repeatRes->assertStatus(200)->assertJsonPath('already_attended', true);
+
+        // 3. Walk-in participant scans QR -> auto-creates Prospek linked via source_event_id
+        $this->post(route('presensi.qr.submit', $event->qr_code), [
+            'jenis_instansi'  => 'Sekolah',
+            'sekolah_manual'  => 'SMK Telkom',
+            'nama'            => 'Andi Walkin QR',
+            'no_whatsapp'     => '81234560003',
+            'prodi_id'        => (string) $prodi->id,
+            'kelas'           => 'Reguler',
+        ])->assertRedirect(route('kontak-cepat.terima-kasih'));
+
+        $event->refresh()->loadCount(['participants', 'attendedParticipants']);
+        $this->assertEquals(3, $event->effective_registered_count);
+        $this->assertEquals(2, $event->attended_count);
+        $this->assertEquals(1, $event->absent_count);
+        $this->assertEquals(66.7, $event->attendance_percentage);
+        $this->assertDatabaseHas('prospeks', [
+            'whatsapp'        => '+6281234560003',
+            'source_event_id' => $event->id,
+        ]);
+
+        // 4. Data Analyst sees Event Recap & Prospek from Event + Rekap Detail page
+        $analystPage = $this->actingAs($this->analyst)->get(route('dashboard.data-analyst', [
+            'from_date' => '2026-11-01',
+            'to_date'   => '2026-12-31',
+        ]));
+        $analystPage->assertStatus(200);
+        $analystPage->assertSee('Open Campus QR 2026');
+
+        $detailPage = $this->actingAs($this->analyst)->get(route('events.rekap.show', $event));
+        $detailPage->assertStatus(200);
+        $detailPage->assertSee('Budi Terdaftar');
+        $detailPage->assertSee('Siti Belum Scan');
+        $detailPage->assertSee('Andi Walkin QR');
+    }
 }

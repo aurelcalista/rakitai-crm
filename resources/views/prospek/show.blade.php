@@ -199,6 +199,11 @@
                         @endif
 
                         <span class="px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs font-semibold">{{ $prospect['type'] }}</span>
+                        @if($prospekModel->sourceEvent)
+                            <span class="px-2.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-semibold">
+                                Dari Event: {{ $prospekModel->sourceEvent->name ?: $prospekModel->sourceEvent->nama }}
+                            </span>
+                        @endif
                     </div>
                     <div class="flex flex-wrap items-center gap-y-1 gap-x-4 text-xs text-slate-500 font-medium">
                         @if(!empty($prospect['pic']) && $prospect['pic'] !== '-')
