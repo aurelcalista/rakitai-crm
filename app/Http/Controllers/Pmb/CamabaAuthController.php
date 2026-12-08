@@ -423,10 +423,8 @@ class CamabaAuthController extends Controller
                 ]);
             } else {
                 // Calon mahasiswa langsung mendaftar via PMB (tanpa prospek CRM sebelumnya)
-                // Generate nomor registrasi baru PMB
-                $year = date('Y');
-                $nextNum = Prospek::whereYear('created_at', $year)->count() + 1;
-                $noRegistrasi = 'PMB-' . $year . '-' . str_pad($nextNum, 4, '0', STR_PAD_LEFT);
+                // Generate nomor registrasi baru PMB yang dijamin unik
+                $noRegistrasi = Prospek::generateUniqueNoRegistrasi();
 
                 // Buat record PMB pendaftar tanpa menetapkan penanggung jawab Sales/CS secara otomatis
                 $prospek = Prospek::create([

@@ -40,7 +40,7 @@ class CamabaPortalController extends Controller
 
         $userEmail = strtolower(trim((string) $user->email));
 
-        // 1. Cari via relasi user_id yang email-nya cocok dengan akun user ini
+        // 1. Cari via relasi user_id yang email-nya cocok dengan akun user ini (prioritaskan yang sudah isi formulir)
         $prospek = Prospek::where('user_id', $user->id)
             ->where(function ($q) use ($userEmail) {
                 if (!empty($userEmail)) {
@@ -49,6 +49,8 @@ class CamabaPortalController extends Controller
                       ->orWhere('email', '');
                 }
             })
+            ->orderByRaw("CASE WHEN status_formulir = 'Sudah Isi' THEN 0 ELSE 1 END")
+            ->orderBy('id')
             ->first();
 
         // 2. Self-healing: jika ada prospek dengan email yang sama dan belum memiliki user_id, hubungkan HANYA jika belum memiliki transaksi
@@ -76,11 +78,14 @@ class CamabaPortalController extends Controller
             }
         }
 
-        // 4. Fallback: jika user role Camaba belum memiliki prospek sendiri yang sesuai, buatkan prospek baru yang fresh
+        // 4. Jangan buat prospek duplikat apabila prospek milik akun ini memang sedang diarsipkan di Trash
+        if (!$prospek && Prospek::onlyTrashed()->where('user_id', $user->id)->exists()) {
+            return null;
+        }
+
+        // 5. Fallback: jika user role Camaba belum memiliki prospek sendiri yang sesuai, buatkan prospek baru yang fresh
         if (!$prospek && strtolower((string) $user->role) === 'camaba') {
-            $year = date('Y');
-            $nextNum = Prospek::whereYear('created_at', $year)->count() + 1;
-            $noRegistrasi = 'PMB-' . $year . '-' . str_pad($nextNum, 4, '0', STR_PAD_LEFT);
+            $noRegistrasi = Prospek::generateUniqueNoRegistrasi();
             $activeTa = \App\Models\TahunAkademik::getAktif();
             $gelombangName = $activeTa ? 'Gelombang 1 - ' . $activeTa->nama : 'Gelombang 1';
 
@@ -748,6 +753,10 @@ class CamabaPortalController extends Controller
                 ->with('warning', 'Silakan lengkapi formulir pendaftaran dan pilih Program Studi terlebih dahulu sebelum melanjutkan ke pembayaran.');
         }
 
+        // Sinkronkan & tutup tagihan pending lama yang komponennya sudah lunas di transaksi terverifikasi lain
+        MidtransService::reconcileSupersededPendingForProspek($prospek);
+        $prospek->refresh();
+
         // Ambil status untuk 3 kategori pembayaran: DP, Biaya Pendaftaran, Pelunasan
         $categoriesStatus = MidtransService::getAllCategoriesStatus($prospek);
         $totalTagihan = MidtransService::getTotalTagihan($prospek);
@@ -806,6 +815,10 @@ class CamabaPortalController extends Controller
 
         $riwayatTransaksi = $prospek->transaksis()
             ->with(['bankAccount', 'paymentMethod', 'latestReceiptEmailLog', 'verifier'])
+            ->where(function ($q) {
+                $q->whereNull('rejection_reason')
+                  ->orWhere('rejection_reason', 'not like', 'Otomatis ditutup karena komponen biaya%');
+            })
             ->orderBy('created_at', 'desc')
             ->get();
 
@@ -896,7 +909,6 @@ class CamabaPortalController extends Controller
             'items'               => 'required|array|min:1',
             'items.*'             => 'string|in:pendaftaran,perlengkapan,dpp,uang_gedung,ukt',
             'ukt_period'          => 'nullable|string|max:40',
-            'bukti_pembayaran'    => 'required|file|mimes:jpg,jpeg,png,pdf|max:5120',
             'catatan_pembayar'    => 'nullable|string|max:500',
         ]);
 
@@ -906,6 +918,13 @@ class CamabaPortalController extends Controller
 
         if (!$method || !$method->is_active) {
             return redirect()->back()->withInput()->with('error', 'Metode pembayaran yang dipilih tidak aktif atau tidak tersedia.');
+        }
+
+        $requiresProof = (bool) $method->requires_proof || $method->code === PaymentMethod::CODE_BANK_TRANSFER;
+        if ($requiresProof) {
+            $request->validate([
+                'bukti_pembayaran' => 'required|file|mimes:jpg,jpeg,png,pdf|max:5120',
+            ]);
         }
 
         $bankAccount = null;
@@ -922,12 +941,16 @@ class CamabaPortalController extends Controller
         $uktPeriod = $validated['ukt_period'] ?? null;
         $gate = MidtransService::getSequentialGateState($prospek, $uktPeriod);
         $paidItems = $gate['paid'] ?? [];
+        $waitingItems = $gate['waiting_verification'] ?? [];
         $unlocked = $gate['unlocked'] ?? [];
         $selectedItems = array_values(array_unique($validated['items']));
 
         foreach ($selectedItems as $key) {
             if (!empty($paidItems[$key])) {
                 return redirect()->back()->with('error', 'Salah satu komponen yang dipilih sudah lunas.');
+            }
+            if (!empty($waitingItems[$key])) {
+                return redirect()->back()->with('error', 'Salah satu komponen yang dipilih sedang menunggu verifikasi dan tidak dapat diajukan ulang.');
             }
             if (empty($unlocked[$key])) {
                 return redirect()->back()->with('error', 'Pembayaran harus mengikuti urutan komponen biaya yang tersedia.');
@@ -939,16 +962,22 @@ class CamabaPortalController extends Controller
             return redirect()->back()->with('error', 'Nominal pembayaran harus lebih besar dari Rp 0.');
         }
 
-        $file = $request->file('bukti_pembayaran');
-        $proofPath = $file->store('offline-proofs/' . $prospek->id, 'local');
-        $proofName = $file->getClientOriginalName();
+        $proofPath = null;
+        $proofName = null;
+        $proofUploadedAt = null;
+        if ($requiresProof && $request->hasFile('bukti_pembayaran')) {
+            $file = $request->file('bukti_pembayaran');
+            $proofPath = $file->store('offline-proofs/' . $prospek->id, 'local');
+            $proofName = $file->getClientOriginalName();
+            $proofUploadedAt = now();
+        }
 
         $dbMetode = $method->code === PaymentMethod::CODE_OFFLINE_CASH ? 'OFFLINE' : 'TRANSFER_MANUAL';
         $activeTa = TahunAkademik::getAktif();
 
-        $transaksi = DB::transaction(function () use ($prospek, $user, $method, $bankAccount, $calculated, $proofPath, $proofName, $validated, $dbMetode, $activeTa) {
+        $transaksi = DB::transaction(function () use ($prospek, $user, $method, $bankAccount, $calculated, $proofPath, $proofName, $proofUploadedAt, $requiresProof, $validated, $dbMetode, $activeTa) {
             $orderId = 'PMB-OFF-' . $prospek->id . '-' . now()->format('YmdHis') . '-' . strtoupper(Str::random(4));
-            $detail = implode(', ', $calculated['item_labels'] ?? ['Pembayaran PMB Offline']);
+            $detail = trim((string) ($calculated['summary'] ?? '')) ?: 'Pembayaran PMB Offline';
 
             $trx = Transaksi::create([
                 'order_id'                    => $orderId,
@@ -972,7 +1001,7 @@ class CamabaPortalController extends Controller
                 'snapshot_institution_name'   => $bankAccount?->institution_name ?: $method->institution_name,
                 'payment_proof_path'          => $proofPath,
                 'payment_proof_original_name' => $proofName,
-                'payment_proof_uploaded_at'   => now(),
+                'payment_proof_uploaded_at'   => $proofUploadedAt,
                 'submitted_at'                => now(),
                 'catatan_pembayar'            => $validated['catatan_pembayar'] ?? null,
                 'payment_status'              => Transaksi::STATUS_WAITING_VERIFICATION,
@@ -983,13 +1012,17 @@ class CamabaPortalController extends Controller
                 $user,
                 null,
                 Transaksi::STATUS_WAITING_VERIFICATION,
-                'Calon mahasiswa mengunggah bukti pembayaran offline (' . $method->name . ')'
+                $requiresProof
+                    ? 'Calon mahasiswa mengunggah bukti transfer rekening (' . $method->name . ')'
+                    : 'Calon mahasiswa mengajukan verifikasi pembayaran offline (' . $method->name . ')'
             );
+
+            MidtransService::reconcileSupersededPendingForProspek($prospek, $trx->id);
 
             ProspekTimeline::create([
                 'prospek_id'   => $prospek->id,
                 'user_id'      => $user->id,
-                'title'        => 'Bukti Pembayaran Offline Diunggah',
+                'title'        => $requiresProof ? 'Bukti Transfer Rekening Diunggah' : 'Pengajuan Pembayaran Offline',
                 'notes'        => "Order ID {$trx->order_id} ({$method->name}) sebesar Rp " . number_format((float) $trx->nominal, 0, ',', '.') . " menunggu verifikasi CS/HM.",
                 'status_after' => $prospek->status,
                 'time'         => now(),
@@ -998,11 +1031,15 @@ class CamabaPortalController extends Controller
             return $trx;
         });
 
-        return redirect()->route('pmb.akun.bayar')->with('success', "Bukti pembayaran untuk Order ID {$transaksi->order_id} berhasil dikirim dan sedang menunggu verifikasi.");
+        $msg = $requiresProof
+            ? "Bukti transfer untuk Order ID {$transaksi->order_id} berhasil dikirim dan menunggu review CS/HM."
+            : "Pengajuan pembayaran untuk Order ID {$transaksi->order_id} berhasil dikirim dan sedang menunggu verifikasi CS/HM.";
+
+        return redirect()->route('pmb.akun.bayar')->with('success', $msg);
     }
 
     /**
-     * Upload / re-upload bukti pembayaran offline untuk transaksi pending/ditolak milik Camaba.
+     * Upload / re-upload bukti transfer rekening untuk transaksi transfer manual yang belum terverifikasi.
      */
     public function uploadOfflineProof(Request $request, Transaksi $transaksi): RedirectResponse
     {
@@ -1012,6 +1049,10 @@ class CamabaPortalController extends Controller
 
         if ($transaksi->payment_status === Transaksi::STATUS_VERIFIED) {
             return redirect()->back()->with('error', 'Transaksi sudah terverifikasi dan tidak dapat diubah.');
+        }
+
+        if (strtoupper((string) $transaksi->metode_pembayaran) === 'OFFLINE') {
+            return redirect()->back()->with('error', 'Pembayaran offline kasir tidak memerlukan unggah bukti pembayaran.');
         }
 
         $validated = $request->validate([
@@ -1053,10 +1094,10 @@ class CamabaPortalController extends Controller
                 $updates['snapshot_institution_name'] = $bankAccount->institution_name;
             }
             $transaksi->update($updates);
-            $transaksi->recordStatusChange($user, $oldStatus, Transaksi::STATUS_WAITING_VERIFICATION, 'Bukti pembayaran offline diunggah ulang oleh Camaba.');
+            $transaksi->recordStatusChange($user, $oldStatus, Transaksi::STATUS_WAITING_VERIFICATION, 'Bukti transfer rekening diunggah ulang oleh Camaba.');
         });
 
-        return redirect()->route('pmb.akun.bayar')->with('success', "Bukti pembayaran untuk {$transaksi->order_id} berhasil diunggah dan menunggu verifikasi.");
+        return redirect()->route('pmb.akun.bayar')->with('success', "Bukti transfer untuk {$transaksi->order_id} berhasil diunggah dan menunggu review CS/HM.");
     }
 
     /**

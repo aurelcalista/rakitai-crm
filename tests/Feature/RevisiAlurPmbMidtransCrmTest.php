@@ -489,9 +489,11 @@ class RevisiAlurPmbMidtransCrmTest extends TestCase
         ]);
         $csTrxResponse->assertForbidden();
 
-        // 2b. CS: Verifikasi pembayaran manual DITOLAK (403)
+        // 2b. CS: Accept pada pembayaran online (MIDTRANS) yang belum dibayar di gateway tidak memaksa verified (redirect + error, status tetap pending)
         $csVerifyResponse = $this->actingAs($this->cs)->post(route('cs.verifikasi.verify', $transaksi->id));
-        $csVerifyResponse->assertForbidden();
+        $csVerifyResponse->assertRedirect();
+        $csVerifyResponse->assertSessionHas('error');
+        $this->assertEquals(Transaksi::STATUS_PENDING, $transaksi->fresh()->payment_status);
 
         $csRejectResponse = $this->actingAs($this->cs)->post(route('cs.verifikasi.reject', $transaksi->id), [
             'rejection_reason' => 'Tolak manual',
@@ -510,5 +512,23 @@ class RevisiAlurPmbMidtransCrmTest extends TestCase
         $csViewResponse = $this->actingAs($this->cs)->get(route('cs.verifikasi.index'));
         $csViewResponse->assertOk();
         $csViewResponse->assertSee('Prospek Uji Hak Akses');
+    }
+
+    public function test_unique_no_registrasi_avoids_soft_deleted_collisions_and_duplicate_creation(): void
+    {
+        $year = date('Y');
+        $camaba = User::factory()->create(['role' => 'Camaba', 'status' => 'Aktif']);
+        $first = Prospek::factory()->create([
+            'user_id'       => $camaba->id,
+            'no_registrasi' => "PMB-{$year}-0002",
+        ]);
+        $first->delete();
+
+        $nextNoReg = Prospek::generateUniqueNoRegistrasi((int) $year);
+        $this->assertNotEquals("PMB-{$year}-0002", $nextNoReg);
+
+        // Soft-deleted Camaba prospek should not silently create a duplicate row on portal access
+        $this->actingAs($camaba)->get(route('pmb.akun.bayar'))->assertRedirect(route('pmb.akun.dashboard'));
+        $this->assertEquals(1, Prospek::withTrashed()->where('user_id', $camaba->id)->count());
     }
 }

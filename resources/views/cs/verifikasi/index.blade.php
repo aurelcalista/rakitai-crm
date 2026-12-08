@@ -37,7 +37,7 @@
                         </span>
                     @endif
                 </h2>
-                <p class="text-xs text-slate-500 mt-0.5">Monitoring pembayaran online &amp; verifikasi bukti pembayaran offline calon mahasiswa secara real-time.</p>
+                <p class="text-xs text-slate-500 mt-0.5">Monitoring pembayaran online otomatis &amp; verifikasi pembayaran offline/transfer calon mahasiswa secara real-time.</p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
                 <a 
@@ -426,7 +426,7 @@
                                                 <svg class="w-3.5 h-3.5 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
                                                 </svg>
-                                                <span>{{ $trx->jenis }}</span>
+                                                <span>{{ $trx->display_badge_label }}</span>
                                             </div>
                                         </td>
                                         {{-- Kategori --}}
@@ -448,11 +448,10 @@
                                             <span class="px-2 py-0.5 rounded-md border font-semibold text-[10px] inline-flex items-center gap-1 {{ $m['color'] }}">
                                                 {{ $m['label'] }}
                                             </span>
-
                                             @if($trx->payment_proof_path)
                                                 <div class="mt-1">
                                                     <a href="{{ route('pmb.pembayaran.proof', $trx->id) }}" target="_blank" class="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-600 hover:underline">
-                                                        Lihat Bukti Bayar
+                                                        Lihat Bukti Transfer
                                                     </a>
                                                 </div>
                                             @endif
@@ -483,13 +482,10 @@
                                                 </button>
 
                                                 @php
-                                                    $currentRoleLower = strtolower(auth()->user()->role ?? '');
                                                     $isOnlineGatewayTrx = strtoupper((string) $trx->metode_pembayaran) === 'MIDTRANS';
-                                                    $canVerifyCurrent = in_array($currentRoleLower, ['admin', 'hm', 'head marketing'], true)
-                                                        || ($currentRoleLower === 'cs' && !$isOnlineGatewayTrx);
                                                 @endphp
-                                                @if($canVerifyCurrent)
-                                                {{-- Tombol Verifikasi (CS untuk offline/bank, HM & Admin) --}}
+                                                @if(!$isOnlineGatewayTrx)
+                                                {{-- Tombol Verifikasi (Offline / Transfer Manual untuk CS, HM, Admin) --}}
                                                 <form action="{{ route('cs.verifikasi.verify', $trx->id) }}" method="POST"
                                                       onsubmit="event.preventDefault(); confirmVerifyPayment(this, '{{ addslashes($camabaName) }}', '{{ number_format($trx->nominal, 0, ',', '.') }}');">
                                                     @csrf
@@ -508,9 +504,15 @@
                                                     <span>Tolak</span>
                                                 </button>
                                                 @else
-                                                <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-                                                    Menunggu Pembayaran Online
-                                                </span>
+                                                {{-- Pembayaran Online: sinkronisasi status otomatis dari gateway --}}
+                                                <form action="{{ route('cs.verifikasi.verify', $trx->id) }}" method="POST" class="inline">
+                                                    @csrf
+                                                    <button type="submit"
+                                                        class="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold transition cursor-pointer"
+                                                        title="Periksa status terbaru langsung ke sistem pembayaran online">
+                                                        Cek Status Online
+                                                    </button>
+                                                </form>
                                                 @endif
                                             </div>
                                         </td>
@@ -987,9 +989,9 @@
 
                                 <template x-if="selectedTrx.proof_url">
                                     <div class="pt-2 border-t border-slate-200/60 flex items-center justify-between">
-                                        <span class="text-slate-500 font-semibold">Bukti Pembayaran Offline:</span>
+                                        <span class="text-slate-500 font-semibold">Bukti Transfer Rekening:</span>
                                         <a :href="selectedTrx.proof_url" target="_blank" class="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold hover:bg-indigo-100">
-                                            Buka Bukti Pembayaran &rarr;
+                                            Lihat Bukti Transfer &rarr;
                                         </a>
                                     </div>
                                 </template>

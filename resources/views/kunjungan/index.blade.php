@@ -246,6 +246,9 @@
                                     </template>
                                 </div>
                                 <p class="text-slate-500 text-[11px] mt-0.5 line-clamp-1" x-text="visit.address"></p>
+                                <template x-if="visit.continuation_note">
+                                    <p class="mt-1 px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-[10px] font-medium text-amber-800" x-text="visit.continuation_note"></p>
+                                </template>
                             </div>
 
                             <div class="space-y-1.5 pt-2 border-t border-slate-100 text-slate-600">

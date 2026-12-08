@@ -233,6 +233,81 @@ class Transaksi extends Model
     }
 
     /**
+     * Label komponen biaya yang ringkas & spesifik (mis. "DPP", "Perlengkapan", "Pendaftaran").
+     */
+    public function getDisplayBadgeLabelAttribute(): string
+    {
+        $map = [
+            'pendaftaran' => 'Pendaftaran',
+            'perlengkapan'=> 'Perlengkapan',
+            'dpp'         => 'DPP',
+            'uang_gedung' => 'Uang Gedung',
+            'ukt'         => 'UKT',
+        ];
+
+        $keys = is_array($this->selected_items) ? $this->selected_items : [];
+        if (!empty($keys)) {
+            $labels = [];
+            foreach ($keys as $k) {
+                if (isset($map[$k])) {
+                    $labels[] = $map[$k];
+                }
+            }
+            if (!empty($labels)) {
+                return implode(' • ', array_values(array_unique($labels)));
+            }
+        }
+
+        $detail = (string) $this->detail_pembayaran;
+        $inferred = [];
+        if (str_contains($detail, 'Pendaftaran') || str_contains($detail, 'Formulir')) $inferred[] = 'Pendaftaran';
+        if (str_contains($detail, 'Perlengkapan')) $inferred[] = 'Perlengkapan';
+        if (str_contains($detail, 'DPP') || str_contains($detail, 'Pengembangan Pendidikan')) $inferred[] = 'DPP';
+        if (str_contains($detail, 'Gedung')) $inferred[] = 'Uang Gedung';
+        if (str_contains($detail, 'UKT') || str_contains($detail, 'Kuliah Tunggal')) $inferred[] = 'UKT';
+
+        if (!empty($inferred)) {
+            return implode(' • ', $inferred);
+        }
+
+        return $this->kategori ?: ($this->jenis ?: 'Biaya PMB');
+    }
+
+    /**
+     * Judul rincian transaksi yang informatif (mengatasi transaksi offline lama yang bertuliskan "Pembayaran PMB Offline").
+     */
+    public function getDisplayTitleAttribute(): string
+    {
+        $detail = trim((string) $this->detail_pembayaran);
+        if ($detail !== '' && strcasecmp($detail, 'Pembayaran PMB Offline') !== 0) {
+            return $detail;
+        }
+
+        $fullMap = [
+            'pendaftaran' => 'Biaya Pendaftaran PMB UCIC',
+            'perlengkapan'=> 'Biaya Perlengkapan Kuliah',
+            'dpp'         => 'Biaya Dana Pengembangan Pendidikan (DPP)',
+            'uang_gedung' => 'Biaya Uang Gedung',
+            'ukt'         => 'Biaya UKT',
+        ];
+
+        $keys = is_array($this->selected_items) ? $this->selected_items : [];
+        if (!empty($keys)) {
+            $names = [];
+            foreach ($keys as $k) {
+                if (isset($fullMap[$k])) {
+                    $names[] = $fullMap[$k];
+                }
+            }
+            if (!empty($names)) {
+                return implode(', ', array_values(array_unique($names)));
+            }
+        }
+
+        return $detail !== '' ? $detail : ($this->kategori ?: ($this->jenis ?: 'Biaya PMB'));
+    }
+
+    /**
      * Label metode pembayaran yang mudah dibaca.
      */
     public function getMetodeLabelAttribute(): string

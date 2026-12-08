@@ -27,15 +27,9 @@ class VisitController extends Controller
     public function index(Request $request): View
     {
         $user = auth()->user();
+        $this->authorize('viewAny', Kunjungan::class);
 
         $query = Kunjungan::with(['sales', 'user', 'participants', 'prospek', 'sekolah', 'perusahaan', 'prodi', 'dosen', 'event'])
-            ->where(function ($q) use ($user) {
-                $q->where('sales_id', $user->id)
-                  ->orWhere('user_id', $user->id)
-                  ->orWhereHas('participants', function ($pq) use ($user) {
-                      $pq->where('users.id', $user->id);
-                  });
-            })
             ->orderBy('tanggal', 'desc')
             ->orderBy('waktu', 'desc')
             ->orderBy('id', 'desc');
@@ -107,14 +101,7 @@ class VisitController extends Controller
         }
 
         $user = auth()->user();
-        $prospekQuery = Prospek::where('type', 'Sekolah');
-        if ($user && $user->role === 'Sales') {
-            $prospekQuery->where('sales_id', $user->id);
-        } elseif ($user && $user->role === 'SPV') {
-            $subIds = User::where('supervisor_id', $user->id)->pluck('id')->push($user->id);
-            $prospekQuery->whereIn('sales_id', $subIds);
-        }
-        $prospekSekolah = $prospekQuery->orderBy('name')->get();
+        $prospekSekolah = Prospek::where('type', 'Sekolah')->orderBy('name')->get();
 
         $csUsers = collect([]);
         if ($user && $user->role === 'CS') {

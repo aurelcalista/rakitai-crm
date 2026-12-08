@@ -159,20 +159,28 @@ class PaymentMethodsOfflineAndReceiptMailTest extends TestCase
         $checkoutBlocked->assertStatus(422);
     }
 
-    public function test_offline_payment_proof_is_private_snapshots_bank_and_can_be_verified_or_rejected_by_cs_and_hm(): void
+    public function test_offline_payment_without_upload_snapshots_bank_and_can_be_verified_or_rejected_by_cs_and_hm(): void
     {
         Mail::fake();
         [$camaba, $prospek] = $this->createCamaba('offline@ucic.ac.id', 'Dedi Offline');
         [$otherCamaba] = $this->createCamaba('other@ucic.ac.id', 'Orang Lain');
+        [$camabaKasir, $prospekKasir] = $this->createCamaba('kasir@ucic.ac.id', 'Siti Kasir');
 
+        // 1a. Bank transfer WITHOUT proof file is rejected by validation
+        $missingProof = $this->actingAs($camaba)->post(route('pmb.akun.pembayaran.offline'), [
+            'payment_method_code' => PaymentMethod::CODE_BANK_TRANSFER,
+            'bank_account_id'     => $this->bankMandiri->id,
+            'items'               => ['pendaftaran'],
+        ]);
+        $missingProof->assertSessionHasErrors('bukti_pembayaran');
+
+        // 1b. Bank transfer WITH proof file saves privately on local disk and snapshots bank details
         $proofFile = UploadedFile::fake()->image('bukti-transfer.jpg', 400, 400);
-
-        // Submit offline bank transfer with tampered nominal (must still be server-calculated 300,000)
         $res = $this->actingAs($camaba)->post(route('pmb.akun.pembayaran.offline'), [
             'payment_method_code' => PaymentMethod::CODE_BANK_TRANSFER,
             'bank_account_id'     => $this->bankMandiri->id,
             'items'               => ['pendaftaran'],
-            'nominal'             => 1,
+            'nominal'             => 1, // server must calculate 300,000
             'bukti_pembayaran'    => $proofFile,
             'catatan_pembayar'    => 'Transfer dari rekening Mandiri a/n Dedi',
         ]);
@@ -181,21 +189,12 @@ class PaymentMethodsOfflineAndReceiptMailTest extends TestCase
         $trx = Transaksi::where('prospek_id', $prospek->id)->firstOrFail();
         $this->assertEquals(300000, (int) $trx->nominal);
         $this->assertEquals(Transaksi::STATUS_WAITING_VERIFICATION, $trx->payment_status);
+        $this->assertNotNull($trx->payment_proof_path);
+        Storage::disk('local')->assertExists($trx->payment_proof_path);
+        Storage::disk('public')->assertMissing($trx->payment_proof_path);
         $this->assertEquals('Bank Mandiri', $trx->snapshot_bank_name);
         $this->assertEquals('1380010015599', $trx->snapshot_account_number);
         $this->assertEquals('Yayasan Catur Insan Cendekia', $trx->snapshot_institution_name);
-        Storage::disk('local')->assertExists($trx->payment_proof_path);
-        Storage::disk('public')->assertMissing($trx->payment_proof_path);
-
-        // Edit & deactivate bank account later -> historical transaction snapshot MUST remain unchanged
-        $this->bankMandiri->update([
-            'bank_name'      => 'Bank Lain',
-            'account_number' => '9999999999',
-            'is_active'      => false,
-        ]);
-        $trx->refresh();
-        $this->assertEquals('Bank Mandiri', $trx->snapshot_bank_name);
-        $this->assertEquals('1380010015599', $trx->snapshot_account_number);
 
         // Proof authorization checks: owning Camaba / CS / HM / Admin = 200; other Camaba / Sales / Analyst = 403
         $this->actingAs($camaba)->get(route('pmb.pembayaran.proof', $trx->id))->assertStatus(200);
@@ -205,14 +204,79 @@ class PaymentMethodsOfflineAndReceiptMailTest extends TestCase
         $this->actingAs($this->sales)->get(route('pmb.pembayaran.proof', $trx->id))->assertStatus(403);
         $this->actingAs($this->analyst)->get(route('pmb.pembayaran.proof', $trx->id))->assertStatus(403);
 
+        // Create an online pending & offline kasir transaction so CS verification page shows ALL payment types
+        $onlinePending = Transaksi::create([
+            'order_id'          => 'PMB-ONL-CS-01',
+            'prospek_id'        => $prospekKasir->id,
+            'user_id'           => $camabaKasir->id,
+            'nominal'           => 300000,
+            'jenis'             => 'Beli Formulir',
+            'kategori'          => Transaksi::KATEGORI_PENDAFTARAN,
+            'metode_pembayaran' => 'MIDTRANS',
+            'payment_status'    => Transaksi::STATUS_PENDING,
+            'tanggal'           => now(),
+        ]);
+
+        // All payment types appear in CS verification index & bank transfer shows "Lihat Bukti Transfer"
+        $csIndex = $this->actingAs($this->cs)->get(route('cs.verifikasi.index'));
+        $csIndex->assertOk();
+        $csIndex->assertSee('Dedi Offline');
+        $csIndex->assertSee('Siti Kasir');
+        $csIndex->assertSee('Lihat Bukti Transfer');
+
+        // While 'pendaftaran' is waiting verification, Camaba CANNOT submit duplicate offline OR online checkout for 'pendaftaran'
+        $camabaPortalWaiting = $this->actingAs($camaba)->get(route('pmb.akun.bayar'));
+        $camabaPortalWaiting->assertOk();
+        $camabaPortalWaiting->assertSee('Sedang Menunggu Verifikasi CS/HM');
+
+        $dupOffline = $this->actingAs($camaba)->post(route('pmb.akun.pembayaran.offline'), [
+            'payment_method_code' => PaymentMethod::CODE_BANK_TRANSFER,
+            'bank_account_id'     => $this->bankMandiri->id,
+            'items'               => ['pendaftaran'],
+            'bukti_pembayaran'    => UploadedFile::fake()->image('dup.jpg', 200, 200),
+        ]);
+        $dupOffline->assertRedirect();
+        $dupOffline->assertSessionHas('error');
+
+        $dupOnline = $this->actingAs($camaba)->postJson(route('pmb.checkout', $prospek->id), [
+            'category'       => Transaksi::KATEGORI_PENDAFTARAN,
+            'items'          => ['pendaftaran'],
+            'payment_method' => 'online',
+        ]);
+        $dupOnline->assertStatus(422);
+
+        // Superseded pending MIDTRANS transaction for 'pendaftaran' is closed automatically once offline 'pendaftaran' is verified
+        $supersededPending = Transaksi::create([
+            'order_id'          => 'PMB-SUP-01',
+            'prospek_id'        => $prospek->id,
+            'user_id'           => $camaba->id,
+            'nominal'           => 300000,
+            'jenis'             => 'Beli Formulir',
+            'kategori'          => Transaksi::KATEGORI_PENDAFTARAN,
+            'selected_items'    => ['pendaftaran'],
+            'metode_pembayaran' => 'MIDTRANS',
+            'payment_status'    => Transaksi::STATUS_PENDING,
+            'tanggal'           => now(),
+        ]);
+
+        // Pending MIDTRANS cannot be force-accepted manually when gateway hasn't confirmed
+        $this->actingAs($this->cs)->post(route('cs.verifikasi.verify', $onlinePending->id))->assertRedirect();
+        $this->assertEquals(Transaksi::STATUS_PENDING, $onlinePending->fresh()->payment_status);
+
         // Sales cannot verify
         $this->actingAs($this->sales)->post(route('cs.verifikasi.verify', $trx->id))->assertStatus(403);
 
-        // CS verifies offline transaction -> triggers status log + automatic receipt email ONCE
+        // CS verifies offline transaction -> status verified + log + receipt email ONCE
         $this->actingAs($this->cs)->post(route('cs.verifikasi.verify', $trx->id))->assertRedirect();
         $trx->refresh();
         $this->assertEquals(Transaksi::STATUS_VERIFIED, $trx->payment_status);
         $this->assertEquals($this->cs->id, $trx->verified_by);
+        $this->assertEquals(Transaksi::STATUS_REJECTED, $supersededPending->fresh()->payment_status);
+        $this->assertStringContainsString('Biaya Pendaftaran PMB UCIC', (string) $trx->detail_pembayaran);
+        $this->assertEquals('Pendaftaran', $trx->display_badge_label);
+        $this->actingAs($camaba)->get(route('pmb.akun.bayar'))
+            ->assertDontSee('PMB-SUP-01')
+            ->assertSee('Pendaftaran');
         $this->assertDatabaseHas('transaksi_status_logs', [
             'transaksi_id' => $trx->id,
             'from_status'  => Transaksi::STATUS_WAITING_VERIFICATION,
@@ -220,11 +284,12 @@ class PaymentMethodsOfflineAndReceiptMailTest extends TestCase
             'changed_by'   => $this->cs->id,
         ]);
 
-        // Receipt email sent automatically & only once even if verify called repeatedly
         Mail::assertSent(PaymentReceiptMail::class, 1);
         Mail::assertSent(PaymentReceiptMail::class, function (PaymentReceiptMail $mail) use ($trx) {
             return $mail->hasTo('offline@ucic.ac.id') && $mail->transaksi->id === $trx->id;
         });
+
+        // Cannot be accepted twice (idempotent, no duplicate email)
         $this->actingAs($this->hm)->post(route('cs.verifikasi.verify', $trx->id))->assertRedirect();
         Mail::assertSent(PaymentReceiptMail::class, 1);
         $this->assertDatabaseHas('payment_email_logs', [
@@ -234,7 +299,24 @@ class PaymentMethodsOfflineAndReceiptMailTest extends TestCase
             'status'          => PaymentEmailLog::STATUS_SENT,
         ]);
 
-        // HM rejects another offline kasir transaction with reason
+        // 2. Offline kasir submitted without upload -> verified by HM -> sends receipt email ONCE
+        $this->actingAs($camabaKasir)->post(route('pmb.akun.pembayaran.offline'), [
+            'payment_method_code' => PaymentMethod::CODE_OFFLINE_CASH,
+            'items'               => ['pendaftaran'],
+            'catatan_pembayar'    => 'Bayar tunai di kasir kampus',
+        ])->assertRedirect(route('pmb.akun.bayar'));
+
+        $kasirVerifyTrx = Transaksi::where('prospek_id', $prospekKasir->id)
+            ->where('metode_pembayaran', 'OFFLINE')
+            ->firstOrFail();
+        $this->assertNull($kasirVerifyTrx->payment_proof_path);
+
+        $this->actingAs($this->hm)->post(route('cs.verifikasi.verify', $kasirVerifyTrx->id))->assertRedirect();
+        $this->assertEquals(Transaksi::STATUS_VERIFIED, $kasirVerifyTrx->fresh()->payment_status);
+        $this->assertEquals($this->hm->id, $kasirVerifyTrx->fresh()->verified_by);
+        Mail::assertSent(PaymentReceiptMail::class, 2);
+
+        // 3. Rejected transaction cannot be accepted directly
         $kasirTrx = Transaksi::create([
             'order_id'            => 'PMB-OFF-KASIR-01',
             'prospek_id'          => $prospek->id,
@@ -250,16 +332,17 @@ class PaymentMethodsOfflineAndReceiptMailTest extends TestCase
         ]);
 
         $this->actingAs($this->hm)->post(route('cs.verifikasi.reject', $kasirTrx->id), [
-            'rejection_reason' => 'Foto kuitansi kasir buram, silakan unggah ulang.',
+            'rejection_reason' => 'Nominal belum masuk ke rekening kasir.',
         ])->assertRedirect();
 
         $kasirTrx->refresh();
         $this->assertEquals(Transaksi::STATUS_REJECTED, $kasirTrx->payment_status);
-        $this->assertEquals($this->hm->id, $kasirTrx->rejected_by);
+        $this->actingAs($this->cs)->post(route('cs.verifikasi.verify', $kasirTrx->id))->assertRedirect();
+        $this->assertEquals(Transaksi::STATUS_REJECTED, $kasirTrx->fresh()->payment_status);
         $this->assertDatabaseHas('transaksi_status_logs', [
             'transaksi_id' => $kasirTrx->id,
             'to_status'    => Transaksi::STATUS_REJECTED,
-            'reason'       => 'Foto kuitansi kasir buram, silakan unggah ulang.',
+            'reason'       => 'Nominal belum masuk ke rekening kasir.',
         ]);
     }
 

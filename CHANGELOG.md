@@ -39,6 +39,20 @@ Setiap kali AI / coding agent mengerjakan perubahan pada project ini, perubahan 
 
 ---
 
+## [v2.2.1] - 2026-12-08
+
+### Improved
+- **Penyatuan Alur Accept CS & Sinkronisasi Pembayaran Online (`PaymentVerificationService`)**: Menyatukan verifikasi pembayaran di `Cs\VerifikasiController` dan `Pmb\PmbPembayaranController` dalam `DB::transaction` + `lockForUpdate`, menampilkan seluruh jenis pembayaran di halaman verifikasi CS (dengan tombol **Cek Status Online** untuk sinkronisasi otomatis Midtrans, tanpa override paksa), serta menambahkan tautan menu **Verifikasi Pembayaran** langsung di sidebar CS/HM/Admin dan viewer bukti transfer di modal Data Pembayaran.
+- **Pemisahan Bukti Pembayaran Transfer Rekening vs Offline Kasir**: Transfer bank (`bank_transfer`) tetap mewajibkan upload bukti transfer untuk direview CS/HM, sedangkan pembayaran offline kasir (`offline_cash`) tidak perlu mengunggah file bukti dan langsung diajukan via sistem.
+- **Kunjungan Lintas Role & Keterangan Petugas Berbeda (`KunjunganPolicy`, `Kunjungan`)**: Membuka akses `view` dan penambahan kunjungan/kunjungan lanjutan lintas role (`Sales`, `CS`, `SPV`, `HM`, `Admin`, `EO`) berdasarkan hak akses tanpa sekat kepemilikan, menambahkan kolom `created_by_role`, menyatukan pengelompokan tempat yang sama berdasarkan `jenis + tujuan_id`, serta menampilkan keterangan petugas berbeda (`Dilanjutkan oleh ... — sebelumnya oleh ...`).
+
+### Fixed
+- **Pencegahan Pembayaran Dobel & Deteksi DPP Lunas**: Mengunci komponen biaya berstatus `menunggu_verifikasi` di checklist portal Camaba & backend agar tidak bisa dibayar ulang, memperbaiki `VoucherDiscountService::getVerifiedDppPaidAmount()` agar membaca `selected_items`, menutup otomatis tagihan `pending` yang komponennya sudah lunas/diproses di transaksi lain, serta menambahkan label komponen spesifik (`display_title`, `display_badge_label`) di riwayat pembayaran.
+- **Keunikan Nomor Registrasi PMB (`Prospek::generateUniqueNoRegistrasi`)**: Mencegah duplikasi `no_registrasi` ketika terdapat data di Trash (`withTrashed()`) dan mencegah pembuatan prospek duplikat bila data akun Camaba sedang berada di Trash.
+- **Pengaturan Metode Pembayaran**: Memangkas duplikat sub-kanal (`virtual_account`, `qris`, `ewallet`) sehingga Admin hanya mengelola 3 metode utama (`Pembayaran Online`, `Transfer Bank (Manual)`, dan `Pembayaran Offline (Kasir Kampus)`).
+
+---
+
 ## [v2.2.0] - 2026-12-04
 
 ### Added

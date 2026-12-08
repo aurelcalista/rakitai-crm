@@ -48,12 +48,13 @@
 
     $paidItems = $paidItems ?? (\App\Services\MidtransService::resolvePaidItems($prospek ?? null));
     $paymentGate = $paymentGate ?? \App\Services\MidtransService::getSequentialGateState($prospek ?? null, $initialUktPeriod);
+    $waitingItems = $paymentGate['waiting_verification'] ?? \App\Services\MidtransService::resolveWaitingVerificationItems($prospek ?? null);
     $unlocked = $paymentGate['unlocked'] ?? ['pendaftaran' => true, 'perlengkapan' => true, 'dpp' => true, 'uang_gedung' => true, 'ukt' => true];
     $lockReasons = $paymentGate['lock_reasons'] ?? [];
 
     $initialItems = $initialItems ?? ($transaksi ? \App\Services\MidtransService::resolveInitialItems($transaksi) : ['pendaftaran' => false, 'perlengkapan' => false, 'dpp' => false, 'uang_gedung' => false, 'ukt' => false]);
     foreach (['pendaftaran', 'perlengkapan', 'dpp', 'uang_gedung', 'ukt'] as $_k) {
-        if (!empty($paidItems[$_k])) {
+        if (!empty($paidItems[$_k]) || !empty($waitingItems[$_k])) {
             $initialItems[$_k] = false;
         }
     }
@@ -64,19 +65,19 @@
     if (empty($initialItems['ukt']))          $initialItems['ukt'] = false;
     // Pastikan dependensi berurutan (Pendaftaran -> Perlengkapan -> DPP -> Uang Gedung -> UKT) terpenuhi untuk initialItems
     // Komponen yang Rp 0 / gratis otomatis dianggap terpenuhi dan langsung meneruskan akses ke komponen berikutnya
-    $pendaftaranSatisfied = !empty($paidItems['pendaftaran']) || $pricePendaftaran <= 0 || !empty($initialItems['pendaftaran']);
+    $pendaftaranSatisfied = !empty($paidItems['pendaftaran']) || !empty($waitingItems['pendaftaran']) || $pricePendaftaran <= 0 || !empty($initialItems['pendaftaran']);
     if (!$pendaftaranSatisfied) {
         $initialItems['perlengkapan'] = false;
     }
-    $perlengkapanSatisfied = $pendaftaranSatisfied && (!empty($paidItems['perlengkapan']) || $pricePerlengkapan <= 0 || !empty($initialItems['perlengkapan']));
+    $perlengkapanSatisfied = $pendaftaranSatisfied && (!empty($paidItems['perlengkapan']) || !empty($waitingItems['perlengkapan']) || $pricePerlengkapan <= 0 || !empty($initialItems['perlengkapan']));
     if (!$perlengkapanSatisfied) {
         $initialItems['dpp'] = false;
     }
-    $dppSatisfied = $perlengkapanSatisfied && (!empty($paidItems['dpp']) || $dppBeforeDiscount <= 0 || !empty($initialItems['dpp']));
+    $dppSatisfied = $perlengkapanSatisfied && (!empty($paidItems['dpp']) || !empty($waitingItems['dpp']) || $dppBeforeDiscount <= 0 || !empty($initialItems['dpp']));
     if (!$dppSatisfied) {
         $initialItems['uang_gedung'] = false;
     }
-    $uangGedungSatisfied = $dppSatisfied && (!empty($paidItems['uang_gedung']) || $priceUangGedung <= 0 || !empty($initialItems['uang_gedung']));
+    $uangGedungSatisfied = $dppSatisfied && (!empty($paidItems['uang_gedung']) || !empty($waitingItems['uang_gedung']) || $priceUangGedung <= 0 || !empty($initialItems['uang_gedung']));
     if (!$uangGedungSatisfied) {
         $initialItems['ukt'] = false;
     }
@@ -130,6 +131,13 @@
              uang_gedung: {{ !empty($paidItems['uang_gedung']) ? 'true' : 'false' }},
              ukt: {{ !empty($paidItems['ukt']) ? 'true' : 'false' }}
          },
+         waitingItems: {
+             pendaftaran: {{ !empty($waitingItems['pendaftaran']) ? 'true' : 'false' }},
+             perlengkapan: {{ !empty($waitingItems['perlengkapan']) ? 'true' : 'false' }},
+             dpp: {{ !empty($waitingItems['dpp']) ? 'true' : 'false' }},
+             uang_gedung: {{ !empty($waitingItems['uang_gedung']) ? 'true' : 'false' }},
+             ukt: {{ !empty($waitingItems['ukt']) ? 'true' : 'false' }}
+         },
          unlocked: {
              pendaftaran: {{ !empty($unlocked['pendaftaran']) ? 'true' : 'false' }},
              perlengkapan: {{ !empty($unlocked['perlengkapan']) ? 'true' : 'false' }},
@@ -138,38 +146,38 @@
              ukt: {{ !empty($unlocked['ukt']) ? 'true' : 'false' }}
          },
                    items: {
-              pendaftaran: {{ (!empty($paidItems['pendaftaran'])) ? 'false' : (!empty($initialItems['pendaftaran']) ? 'true' : 'false') }},
-              perlengkapan: {{ (!empty($paidItems['perlengkapan'])) ? 'false' : ((!empty($initialItems['perlengkapan']) && $pendaftaranSatisfied) ? 'true' : 'false') }},
-              dpp: {{ (!empty($paidItems['dpp'])) ? 'false' : ((!empty($initialItems['dpp']) && $perlengkapanSatisfied) ? 'true' : 'false') }},
-              uang_gedung: {{ (!empty($paidItems['uang_gedung'])) ? 'false' : ((!empty($initialItems['uang_gedung']) && $dppSatisfied) ? 'true' : 'false') }},
-              ukt: {{ (!empty($paidItems['ukt'])) ? 'false' : ((!empty($initialItems['ukt']) && $uangGedungSatisfied) ? 'true' : 'false') }}
+              pendaftaran: {{ (!empty($paidItems['pendaftaran']) || !empty($waitingItems['pendaftaran'])) ? 'false' : (!empty($initialItems['pendaftaran']) ? 'true' : 'false') }},
+              perlengkapan: {{ (!empty($paidItems['perlengkapan']) || !empty($waitingItems['perlengkapan'])) ? 'false' : ((!empty($initialItems['perlengkapan']) && $pendaftaranSatisfied) ? 'true' : 'false') }},
+              dpp: {{ (!empty($paidItems['dpp']) || !empty($waitingItems['dpp'])) ? 'false' : ((!empty($initialItems['dpp']) && $perlengkapanSatisfied) ? 'true' : 'false') }},
+              uang_gedung: {{ (!empty($paidItems['uang_gedung']) || !empty($waitingItems['uang_gedung'])) ? 'false' : ((!empty($initialItems['uang_gedung']) && $dppSatisfied) ? 'true' : 'false') }},
+              ukt: {{ (!empty($paidItems['ukt']) || !empty($waitingItems['ukt'])) ? 'false' : ((!empty($initialItems['ukt']) && $uangGedungSatisfied) ? 'true' : 'false') }}
           },
           get isPendaftaranSatisfied() {
-              return Boolean(this.paidItems.pendaftaran || this.prices.pendaftaran <= 0 || this.items.pendaftaran);
+              return Boolean(this.paidItems.pendaftaran || this.waitingItems.pendaftaran || this.prices.pendaftaran <= 0 || this.items.pendaftaran);
           },
           get isPerlengkapanSatisfied() {
-              return Boolean(this.isPendaftaranSatisfied && (this.paidItems.perlengkapan || this.prices.perlengkapan <= 0 || this.items.perlengkapan));
+              return Boolean(this.isPendaftaranSatisfied && (this.paidItems.perlengkapan || this.waitingItems.perlengkapan || this.prices.perlengkapan <= 0 || this.items.perlengkapan));
           },
           get isDppSatisfied() {
-              return Boolean(this.isPerlengkapanSatisfied && (this.paidItems.dpp || this.dppBeforeDiscount <= 0 || this.items.dpp));
+              return Boolean(this.isPerlengkapanSatisfied && (this.paidItems.dpp || this.waitingItems.dpp || this.dppBeforeDiscount <= 0 || this.items.dpp));
           },
           get isUangGedungSatisfied() {
-              return Boolean(this.isDppSatisfied && (this.paidItems.uang_gedung || this.prices.uang_gedung <= 0 || this.items.uang_gedung));
+              return Boolean(this.isDppSatisfied && (this.paidItems.uang_gedung || this.waitingItems.uang_gedung || this.prices.uang_gedung <= 0 || this.items.uang_gedung));
           },
           isPerlengkapanDisabled() {
-              if (this.paidItems.perlengkapan) return true;
+              if (this.paidItems.perlengkapan || this.waitingItems.perlengkapan) return true;
               return !this.isPendaftaranSatisfied;
           },
           isDppDisabled() {
-              if (this.paidItems.dpp) return true;
+              if (this.paidItems.dpp || this.waitingItems.dpp) return true;
               return !this.isPerlengkapanSatisfied;
           },
           isUangGedungDisabled() {
-              if (this.paidItems.uang_gedung) return true;
+              if (this.paidItems.uang_gedung || this.waitingItems.uang_gedung) return true;
               return !this.isDppSatisfied;
           },
           isUktDisabled() {
-              if (this.paidItems.ukt) return true;
+              if (this.paidItems.ukt || this.waitingItems.ukt) return true;
               return !this.isUangGedungSatisfied;
           },
          prices: {
@@ -198,11 +206,11 @@
          },
          get subtotal() {
              let sum = 0;
-             if (this.items.pendaftaran && !this.paidItems.pendaftaran && this.prices.pendaftaran > 0) sum += this.prices.pendaftaran;
-             if (this.items.perlengkapan && !this.paidItems.perlengkapan && this.prices.perlengkapan > 0) sum += this.prices.perlengkapan;
-             if (this.items.dpp && !this.paidItems.dpp && this.prices.dpp > 0) sum += this.prices.dpp;
-             if (this.items.uang_gedung && !this.paidItems.uang_gedung && this.prices.uang_gedung > 0) sum += this.prices.uang_gedung;
-             if (this.items.ukt && !this.paidItems.ukt && this.prices.ukt > 0) sum += this.prices.ukt;
+             if (this.items.pendaftaran && !this.paidItems.pendaftaran && !this.waitingItems.pendaftaran && this.prices.pendaftaran > 0) sum += this.prices.pendaftaran;
+             if (this.items.perlengkapan && !this.paidItems.perlengkapan && !this.waitingItems.perlengkapan && this.prices.perlengkapan > 0) sum += this.prices.perlengkapan;
+             if (this.items.dpp && !this.paidItems.dpp && !this.waitingItems.dpp && this.prices.dpp > 0) sum += this.prices.dpp;
+             if (this.items.uang_gedung && !this.paidItems.uang_gedung && !this.waitingItems.uang_gedung && this.prices.uang_gedung > 0) sum += this.prices.uang_gedung;
+             if (this.items.ukt && !this.paidItems.ukt && !this.waitingItems.ukt && this.prices.ukt > 0) sum += this.prices.ukt;
              return sum;
          },
          get voucherDiscount() {
@@ -698,8 +706,8 @@
 
             <!-- 1. Biaya Pendaftaran -->
             <label class="flex items-center justify-between p-3 rounded-2xl border transition select-none"
-                   :class="paidItems.pendaftaran ? 'bg-slate-50/80 border-slate-200 cursor-not-allowed opacity-85' : 'border-slate-100 hover:bg-slate-50 cursor-pointer'"
-                   @click="if (paidItems.pendaftaran) { $event.preventDefault(); return false; }">
+                   :class="(paidItems.pendaftaran || waitingItems.pendaftaran) ? 'bg-slate-50/80 border-slate-200 cursor-not-allowed opacity-85' : 'border-slate-100 hover:bg-slate-50 cursor-pointer'"
+                   @click="if (paidItems.pendaftaran || waitingItems.pendaftaran) { $event.preventDefault(); return false; }">
                 <div class="flex items-center gap-3">
                     <input type="checkbox"
                            id="check-pendaftaran"
@@ -707,9 +715,9 @@
                            data-price="{{ $pricePendaftaran }}"
                            x-model="items.pendaftaran"
                            @change="onItemChange()"
-                           :disabled="paidItems.pendaftaran"
-                           {{ (!empty($paidItems['pendaftaran'])) ? 'disabled' : '' }}
-                           {{ (!empty($initialItems['pendaftaran']) && empty($paidItems['pendaftaran'])) ? 'checked' : '' }}
+                           :disabled="paidItems.pendaftaran || waitingItems.pendaftaran"
+                           {{ (!empty($paidItems['pendaftaran']) || !empty($waitingItems['pendaftaran'])) ? 'disabled' : '' }}
+                           {{ (!empty($initialItems['pendaftaran']) && empty($paidItems['pendaftaran']) && empty($waitingItems['pendaftaran'])) ? 'checked' : '' }}
                            class="fee-checkbox w-4 h-4 rounded border-slate-300 text-[#0b3d82] focus:ring-[#0b3d82] disabled:cursor-not-allowed disabled:checked:bg-[#0b3d82] disabled:checked:border-[#0b3d82] disabled:checked:text-[#0b3d82]">
                     <div>
                         <div class="flex items-center gap-2 flex-wrap">
@@ -723,6 +731,11 @@
                                     <span class="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
                                         <svg class="w-3 h-3 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
                                         Sudah Dibayar (Lunas)
+                                    </span>
+                                </template>
+                                <template x-if="!paidItems.pendaftaran && waitingItems.pendaftaran">
+                                    <span class="inline-flex items-center gap-1 text-[10px] font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200">
+                                        Sedang Menunggu Verifikasi CS/HM
                                     </span>
                                 </template>
                             @endif
@@ -769,6 +782,11 @@
                                     <span class="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
                                         <svg class="w-3 h-3 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
                                         Sudah Dibayar (Lunas)
+                                    </span>
+                                </template>
+                                <template x-if="!paidItems.perlengkapan && waitingItems.perlengkapan">
+                                    <span class="inline-flex items-center gap-1 text-[10px] font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200">
+                                        Sedang Menunggu Verifikasi CS/HM
                                     </span>
                                 </template>
                             @endif
@@ -821,6 +839,10 @@
                                     <svg class="w-3 h-3 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
                                     Sudah Dibayar (Lunas)
                                 </span>
+                            @elseif(!empty($waitingItems['dpp']))
+                                <span class="inline-flex items-center gap-1 text-[10px] font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200">
+                                    Sedang Menunggu Verifikasi CS/HM
+                                </span>
                             @endif
                         </div>
                         <span class="text-[11px] text-slate-400">
@@ -866,6 +888,10 @@
                                 <span class="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
                                     <svg class="w-3 h-3 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
                                     Sudah Dibayar (Lunas)
+                                </span>
+                            @elseif(!empty($waitingItems['uang_gedung']))
+                                <span class="inline-flex items-center gap-1 text-[10px] font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200">
+                                    Sedang Menunggu Verifikasi CS/HM
                                 </span>
                             @endif
                         </div>
@@ -916,6 +942,10 @@
                                     <span class="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
                                         <svg class="w-3 h-3 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
                                         Sudah Dibayar (Lunas)
+                                    </span>
+                                @elseif(!empty($waitingItems['ukt']))
+                                    <span class="inline-flex items-center gap-1 text-[10px] font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200">
+                                        Sedang Menunggu Verifikasi CS/HM
                                     </span>
                                 @endif
                             </div>
@@ -1218,7 +1248,7 @@
                                 <span class="text-sm font-bold text-slate-900 block font-display">{{ $offMethod->name }}</span>
                                 <span class="text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 shrink-0">Verifikasi CS / HM</span>
                             </div>
-                            <p class="text-xs text-slate-500 leading-relaxed">{{ $offMethod->description ?: 'Lakukan pembayaran dan unggah bukti transaksi untuk diverifikasi.' }}</p>
+                            <p class="text-xs text-slate-500 leading-relaxed">{{ $offMethod->description ?: 'Lakukan pembayaran lalu ajukan verifikasi untuk diproses oleh tim CS / HM.' }}</p>
                             @if($offMethod->institution_name)
                                 <p class="text-[11px] text-slate-600 font-medium">Penerima: <strong>{{ $offMethod->institution_name }}</strong></p>
                             @endif
@@ -1254,7 +1284,10 @@
                                 @endforelse
                             </div>
                         @endif
-                        <form action="{{ route('pmb.akun.pembayaran.offline') }}" method="POST" enctype="multipart/form-data" class="bg-white p-4 rounded-2xl border border-slate-200 space-y-3 text-xs">
+                        @php
+                            $methodRequiresProof = (bool) $offMethod->requires_proof || $offMethod->code === \App\Models\PaymentMethod::CODE_BANK_TRANSFER;
+                        @endphp
+                        <form action="{{ route('pmb.akun.pembayaran.offline') }}" method="POST" @if($methodRequiresProof) enctype="multipart/form-data" @endif class="bg-white p-4 rounded-2xl border border-slate-200 space-y-3 text-xs">
                             @csrf
                             <input type="hidden" name="payment_method_code" value="{{ $offMethod->code }}">
                             <input type="hidden" name="bank_account_id" :value="offlineBankId">
@@ -1262,17 +1295,22 @@
                             <template x-for="k in ['pendaftaran','perlengkapan','dpp','uang_gedung','ukt'].filter(key => items[key] && !paidItems[key])" :key="k">
                                 <input type="hidden" name="items[]" :value="k">
                             </template>
-                            <div class="font-bold text-slate-900">Unggah Bukti Pembayaran ({{ $offMethod->name }})</div>
-                            <div>
-                                <label class="block text-[11px] font-semibold text-slate-600 mb-1">File Bukti Transfer / Kuitansi (JPG, PNG, PDF maks 5MB) <span class="text-rose-500">*</span></label>
-                                <input type="file" name="bukti_pembayaran" accept=".jpg,.jpeg,.png,.pdf" required class="w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-blue-50 file:text-[#0b3d82] file:font-semibold">
-                            </div>
+                            @if($methodRequiresProof)
+                                <div class="font-bold text-slate-900">Unggah Bukti Transfer ({{ $offMethod->name }})</div>
+                                <div>
+                                    <label class="block text-[11px] font-semibold text-slate-600 mb-1">File Bukti Transfer (JPG, PNG, PDF maks 5MB) <span class="text-rose-500">*</span></label>
+                                    <input type="file" name="bukti_pembayaran" accept=".jpg,.jpeg,.png,.pdf" required class="w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-blue-50 file:text-[#0b3d82] file:font-semibold">
+                                </div>
+                            @else
+                                <div class="font-bold text-slate-900">Ajukan Verifikasi Pembayaran ({{ $offMethod->name }})</div>
+                                <p class="text-[11px] text-slate-500">Pembayaran offline di kasir tidak perlu mengunggah file bukti bayar. Setelah Anda mengajukan, tim CS / HM akan memverifikasi pembayaran melalui sistem dan mengirimkan bukti pembayaran resmi ke email Anda.</p>
+                            @endif
                             <div>
                                 <label class="block text-[11px] font-semibold text-slate-600 mb-1">Catatan Pembayaran (Opsional)</label>
                                 <input type="text" name="catatan_pembayar" placeholder="Contoh: Transfer dari rekening a.n Budi / Bayar tunai di kasir..." class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50">
                             </div>
                             <button type="submit" :disabled="!hasPayableSelection" class="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-bold text-xs shadow-xs transition cursor-pointer">
-                                Kirim Bukti Pembayaran (<span x-text="formatRupiah(total)"></span>)
+                                {{ $methodRequiresProof ? 'Kirim Bukti Pembayaran' : 'Ajukan Verifikasi Pembayaran' }} (<span x-text="formatRupiah(total)"></span>)
                             </button>
                         </form>
                     </div>
@@ -1468,12 +1506,12 @@
                 @foreach($riwayatTransaksi as $tx)
                     <div class="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
                         <div class="space-y-1">
-                            <div class="flex items-center gap-2">
+                            <div class="flex items-center gap-2 flex-wrap">
                                 <span class="font-bold text-slate-900 text-sm block font-display">
-                                    {{ $tx->detail_pembayaran ?: ($tx->kategori ?: 'Biaya PMB') }}
+                                    {{ $tx->display_title }}
                                 </span>
                                 <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-[#0b3d82]">
-                                    {{ $tx->kategori ?? 'Pendaftaran' }}
+                                    {{ $tx->display_badge_label }}
                                 </span>
                             </div>
                             <div class="flex flex-wrap items-center gap-2 text-slate-500 text-[11px]">

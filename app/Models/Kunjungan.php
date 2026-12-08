@@ -21,7 +21,7 @@ class Kunjungan extends Model
     ];
 
     protected $fillable = [
-        'prospek_id', 'nomor', 'tanggal', 'tahun_akademik', 'waktu', 'sales_id', 'user_id', 'prodi_id', 'prodi_ids', 'jenis',
+        'prospek_id', 'nomor', 'tanggal', 'tahun_akademik', 'waktu', 'sales_id', 'user_id', 'created_by_role', 'prodi_id', 'prodi_ids', 'jenis',
         'tujuan_id', 'tujuan_kunjungan', 'hasil', 'catatan', 'status', 'status_tindak_lanjut', 'event_id', 'kehadiran',
         // Detail fields added for Sales visit reports
         'nama_institusi', 'tier', 'budget_maksimum', 'alamat', 'lokasi_penugasan', 'pic_name', 'pihak_ditemui', 'pic_whatsapp', 'foto_path', 'lampiran_path',
@@ -63,6 +63,15 @@ class Kunjungan extends Model
                 $model->user_id = $model->sales_id;
             } elseif (empty($model->sales_id) && !empty($model->user_id)) {
                 $model->sales_id = $model->user_id;
+            }
+
+            if (empty($model->created_by_role)) {
+                $ownerId = $model->user_id ?: $model->sales_id;
+                if ($ownerId) {
+                    $model->created_by_role = auth()->id() === (int) $ownerId
+                        ? auth()->user()?->role
+                        : User::where('id', $ownerId)->value('role');
+                }
             }
 
             if (empty($model->pihak_ditemui) && !empty($model->pic_name) && $model->pic_name !== '-') {
@@ -316,29 +325,46 @@ class Kunjungan extends Model
             $orderMap[$item->id] = $idx + 1;
         }
 
-        $items = $visits->map(function (Kunjungan $k) use ($viewer, $orderMap) {
+        $items = $visits->map(function (Kunjungan $k) use ($viewer, $orderMap, $orderedAsc) {
             $officer = $k->petugas_user;
             $officerId = $k->user_id ?? $k->sales_id;
+            $officerName = $officer?->name ?? 'Petugas';
+            $officerRole = $k->created_by_role ?: ($officer?->role ?? '-');
             $attachment = $k->lampiran_path ?: $k->foto_path;
+            $urutan = $orderMap[$k->id] ?? 1;
+
+            $prevItem = $urutan > 1 ? $orderedAsc->get($urutan - 2) : null;
+            $prevOfficer = $prevItem?->petugas_user;
+            $prevOfficerId = $prevItem ? ($prevItem->user_id ?? $prevItem->sales_id) : null;
+            $prevOfficerName = $prevOfficer?->name ?? 'Petugas';
+            $prevOfficerRole = $prevItem ? ($prevItem->created_by_role ?: ($prevOfficer?->role ?? '-')) : null;
+            $isDifferentOfficer = $prevItem !== null && (int) $officerId !== (int) $prevOfficerId;
+            $continuationNote = $isDifferentOfficer
+                ? "Dilanjutkan oleh {$officerName} ({$officerRole}) — sebelumnya oleh {$prevOfficerName} ({$prevOfficerRole})"
+                : null;
 
             return [
-                'id'                   => $k->id,
-                'nomor'                => $k->nomor,
-                'urutan'               => $orderMap[$k->id] ?? 1,
-                'tanggal_raw'          => $k->tanggal ? \Carbon\Carbon::parse($k->tanggal)->format('Y-m-d') : '',
-                'tanggal'              => $k->tanggal ? \Carbon\Carbon::parse($k->tanggal)->translatedFormat('d M Y') : '-',
-                'waktu'                => $k->waktu ? substr((string) $k->waktu, 0, 5) : '-',
-                'petugas_id'           => $officerId,
-                'petugas'              => $officer?->name ?? 'Petugas',
-                'petugas_role'         => $officer?->role ?? '-',
-                'tujuan_kunjungan'     => $k->tujuan_kunjungan ?: ($k->nama_institusi ?: '-'),
-                'pihak_ditemui'        => $k->pihak_ditemui ?: ($k->pic_name ?: '-'),
-                'hasil'                => $k->hasil ?: '-',
-                'status_tindak_lanjut' => $k->status_tindak_lanjut ?: 'Perlu Tindak Lanjut',
-                'catatan'              => $k->catatan ?? '',
-                'lampiran_url'         => $attachment ? Storage::url($attachment) : null,
-                'can_update'           => $viewer ? $viewer->can('update', $k) : false,
-                'can_delete'           => $viewer ? $viewer->can('delete', $k) : false,
+                'id'                    => $k->id,
+                'nomor'                 => $k->nomor,
+                'urutan'                => $urutan,
+                'tanggal_raw'           => $k->tanggal ? \Carbon\Carbon::parse($k->tanggal)->format('Y-m-d') : '',
+                'tanggal'               => $k->tanggal ? \Carbon\Carbon::parse($k->tanggal)->translatedFormat('d M Y') : '-',
+                'waktu'                 => $k->waktu ? substr((string) $k->waktu, 0, 5) : '-',
+                'petugas_id'            => $officerId,
+                'petugas'               => $officerName,
+                'petugas_role'          => $officerRole,
+                'is_different_officer'  => $isDifferentOfficer,
+                'previous_petugas'      => $prevItem ? $prevOfficerName : null,
+                'previous_petugas_role' => $prevOfficerRole,
+                'continuation_note'     => $continuationNote,
+                'tujuan_kunjungan'      => $k->tujuan_kunjungan ?: ($k->nama_institusi ?: '-'),
+                'pihak_ditemui'         => $k->pihak_ditemui ?: ($k->pic_name ?: '-'),
+                'hasil'                 => $k->hasil ?: '-',
+                'status_tindak_lanjut'  => $k->status_tindak_lanjut ?: 'Perlu Tindak Lanjut',
+                'catatan'               => $k->catatan ?? '',
+                'lampiran_url'          => $attachment ? Storage::url($attachment) : null,
+                'can_update'            => $viewer ? $viewer->can('update', $k) : false,
+                'can_delete'            => $viewer ? $viewer->can('delete', $k) : false,
             ];
         })->values()->toArray();
 
@@ -366,13 +392,13 @@ class Kunjungan extends Model
      */
     public function placeGroupKey(): string
     {
-        if (!empty($this->prospek_id)) {
-            return 'prospek:' . (int) $this->prospek_id;
-        }
-
         $jenisKey = strtolower((string) ($this->jenis ?: 'inst'));
         if ((int) $this->tujuan_id > 0) {
             return 'tujuan:' . $jenisKey . ':' . (int) $this->tujuan_id;
+        }
+
+        if (!empty($this->prospek_id)) {
+            return 'prospek:' . (int) $this->prospek_id;
         }
 
         $rawName = $this->nama_institusi ?: ($this->tujuan_kunjungan ?: ('visit-' . $this->id));
@@ -405,8 +431,9 @@ class Kunjungan extends Model
             return [];
         }
 
-        $prospekIds = $visits->pluck('prospek_id')->filter()->map('intval')->unique()->values();
-        $tujuanPairs = $visits->filter(fn (Kunjungan $k) => empty($k->prospek_id) && (int) $k->tujuan_id > 0)
+        $prospekIds = $visits->filter(fn (Kunjungan $k) => !empty($k->prospek_id) && (int) $k->tujuan_id === 0)
+            ->pluck('prospek_id')->filter()->map('intval')->unique()->values();
+        $tujuanPairs = $visits->filter(fn (Kunjungan $k) => (int) $k->tujuan_id > 0)
             ->map(fn (Kunjungan $k) => ['jenis' => (string) $k->jenis, 'tujuan_id' => (int) $k->tujuan_id])
             ->unique(fn ($p) => strtolower($p['jenis']) . ':' . $p['tujuan_id'])
             ->values();
@@ -426,8 +453,7 @@ class Kunjungan extends Model
                 foreach ($tujuanPairs as $pair) {
                     $method = $hasClause ? 'orWhere' : 'where';
                     $q->{$method}(function ($sub) use ($pair) {
-                        $sub->whereNull('prospek_id')
-                            ->where('jenis', $pair['jenis'])
+                        $sub->where('jenis', $pair['jenis'])
                             ->where('tujuan_id', $pair['tujuan_id']);
                     });
                     $hasClause = true;
@@ -475,34 +501,55 @@ class Kunjungan extends Model
                 $orderMap[$item->id] = $idx + 1;
             }
 
-            $items = $groupVisits->map(function (Kunjungan $s) use ($viewer, $orderMap) {
+            $items = $groupVisits->map(function (Kunjungan $s) use ($viewer, $orderMap, $orderedAsc) {
                 $officer = $s->petugas_user;
+                $officerId = $s->user_id ?? $s->sales_id;
+                $officerName = $officer?->name ?? 'Petugas';
+                $officerRole = $s->created_by_role ?: ($officer?->role ?? '-');
                 $attachment = $s->lampiran_path ?: $s->foto_path;
+                $urutan = $orderMap[$s->id] ?? 1;
+
+                $prevItem = $urutan > 1 ? $orderedAsc->get($urutan - 2) : null;
+                $prevOfficer = $prevItem?->petugas_user;
+                $prevOfficerId = $prevItem ? ($prevItem->user_id ?? $prevItem->sales_id) : null;
+                $prevOfficerName = $prevOfficer?->name ?? 'Petugas';
+                $prevOfficerRole = $prevItem ? ($prevItem->created_by_role ?: ($prevOfficer?->role ?? '-')) : null;
+                $isDifferentOfficer = $prevItem !== null && (int) $officerId !== (int) $prevOfficerId;
+                $continuationNote = $isDifferentOfficer
+                    ? "Dilanjutkan oleh {$officerName} ({$officerRole}) — sebelumnya oleh {$prevOfficerName} ({$prevOfficerRole})"
+                    : null;
 
                 return [
-                    'id'                   => $s->id,
-                    'prospek_id'           => $s->prospek_id,
-                    'urutan'               => $orderMap[$s->id] ?? 1,
-                    'nomor'                => $s->nomor,
-                    'tanggal'              => $s->tanggal ? \Carbon\Carbon::parse($s->tanggal)->translatedFormat('d M Y') : '-',
-                    'tanggal_raw'          => $s->tanggal ? \Carbon\Carbon::parse($s->tanggal)->format('Y-m-d') : '',
-                    'waktu'                => $s->waktu ? substr((string) $s->waktu, 0, 5) : '-',
-                    'petugas_id'           => $s->user_id ?? $s->sales_id,
-                    'petugas'              => $officer?->name ?? 'Petugas',
-                    'petugas_role'         => $officer?->role ?? '-',
-                    'tujuan_kunjungan'     => $s->tujuan_kunjungan ?: ($s->nama_institusi ?: '-'),
-                    'pihak_ditemui'        => $s->pihak_ditemui ?: ($s->pic_name ?: '-'),
-                    'hasil'                => $s->hasil ?: ($s->catatan ?: '-'),
-                    'catatan'              => $s->catatan ?? '',
-                    'status'               => $s->status ?? 'Selesai',
-                    'status_tindak_lanjut' => $s->status_tindak_lanjut ?: 'Perlu Tindak Lanjut',
-                    'lampiran_url'         => $attachment ? Storage::url($attachment) : null,
-                    'detail_url'           => self::resolveDetailUrlForUser($s, $viewer),
+                    'id'                    => $s->id,
+                    'prospek_id'            => $s->prospek_id,
+                    'urutan'                => $urutan,
+                    'nomor'                 => $s->nomor,
+                    'tanggal'               => $s->tanggal ? \Carbon\Carbon::parse($s->tanggal)->translatedFormat('d M Y') : '-',
+                    'tanggal_raw'           => $s->tanggal ? \Carbon\Carbon::parse($s->tanggal)->format('Y-m-d') : '',
+                    'waktu'                 => $s->waktu ? substr((string) $s->waktu, 0, 5) : '-',
+                    'petugas_id'            => $officerId,
+                    'petugas'               => $officerName,
+                    'petugas_role'          => $officerRole,
+                    'is_different_officer'  => $isDifferentOfficer,
+                    'previous_petugas'      => $prevItem ? $prevOfficerName : null,
+                    'previous_petugas_role' => $prevOfficerRole,
+                    'continuation_note'     => $continuationNote,
+                    'tujuan_kunjungan'      => $s->tujuan_kunjungan ?: ($s->nama_institusi ?: '-'),
+                    'pihak_ditemui'         => $s->pihak_ditemui ?: ($s->pic_name ?: '-'),
+                    'hasil'                 => $s->hasil ?: ($s->catatan ?: '-'),
+                    'catatan'               => $s->catatan ?? '',
+                    'status'                => $s->status ?? 'Selesai',
+                    'status_tindak_lanjut'  => $s->status_tindak_lanjut ?: 'Perlu Tindak Lanjut',
+                    'lampiran_url'          => $attachment ? Storage::url($attachment) : null,
+                    'detail_url'            => self::resolveDetailUrlForUser($s, $viewer),
                 ];
             })->values()->toArray();
 
+            $metaByVisitId = collect($items)->keyBy('id');
+
             $groupPayloadByKey[$key] = [
                 'order_map' => $orderMap,
+                'meta_map'  => $metaByVisitId,
                 'total'     => count($items),
                 'items'     => $items,
             ];
@@ -513,15 +560,20 @@ class Kunjungan extends Model
             $key = $k->placeGroupKey();
             $payload = $groupPayloadByKey[$key] ?? null;
             if ($payload) {
+                $meta = $payload['meta_map']->get($k->id);
                 $result[$k->id] = [
                     'visit_order'          => $payload['order_map'][$k->id] ?? 1,
                     'visit_total_at_place' => $payload['total'],
+                    'is_different_officer' => $meta['is_different_officer'] ?? false,
+                    'continuation_note'    => $meta['continuation_note'] ?? null,
                     'same_place_visits'    => $payload['items'],
                 ];
             } else {
                 $result[$k->id] = [
                     'visit_order'          => 1,
                     'visit_total_at_place' => 1,
+                    'is_different_officer' => false,
+                    'continuation_note'    => null,
                     'same_place_visits'    => [],
                 ];
             }

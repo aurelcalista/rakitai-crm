@@ -895,6 +895,34 @@ class Prospek extends Model
     }
 
     /**
+     * Generate a guaranteed unique PMB registration number (including soft-deleted rows).
+     */
+    public static function generateUniqueNoRegistrasi(?int $year = null): string
+    {
+        $year = $year ?: (int) date('Y');
+        $prefix = "PMB-{$year}-";
+
+        $existingNumbers = self::withTrashed()
+            ->where('no_registrasi', 'like', $prefix . '%')
+            ->pluck('no_registrasi');
+
+        $maxSeq = 0;
+        foreach ($existingNumbers as $code) {
+            if (preg_match('/^PMB-\d{4}-(\d+)$/', (string) $code, $m)) {
+                $maxSeq = max($maxSeq, (int) $m[1]);
+            }
+        }
+
+        $nextSeq = max($maxSeq + 1, self::withTrashed()->whereYear('created_at', $year)->count() + 1);
+        do {
+            $candidate = $prefix . str_pad((string) $nextSeq, 4, '0', STR_PAD_LEFT);
+            $nextSeq++;
+        } while (self::withTrashed()->where('no_registrasi', $candidate)->exists());
+
+        return $candidate;
+    }
+
+    /**
      * Scope: active prospects (not Lost, Lunas, or Cancel).
      */
     public function scopeActive($query)

@@ -12,7 +12,7 @@
     $camabaName = $prospek?->pic ?: ($prospek?->name ?: 'Calon Mahasiswa');
     $noReg = $prospek?->no_registrasi ?: '-';
     $prodiName = $prospek?->prodi ? trim(($prospek->prodi->jenjang ? $prospek->prodi->jenjang . ' ' : '') . $prospek->prodi->nama) : '-';
-    $jenisPembayaran = $transaksi->detail_pembayaran ?: ($transaksi->kategori ?: $transaksi->jenis);
+    $jenisPembayaran = $transaksi->display_title;
     $metodePembayaran = $transaksi->metode_detail;
     $paidAt = $transaksi->verified_at ?: ($transaksi->transaction_time ?: $transaksi->tanggal);
     $paidAtFormatted = $paidAt ? \Carbon\Carbon::parse($paidAt)->format('d M Y, H:i') . ' WIB' : '-';
@@ -78,11 +78,10 @@
                                 <td style="border-bottom:1px solid #f1f5f9;color:#64748b;">Tanggal &amp; Waktu Pembayaran</td>
                                 <td style="border-bottom:1px solid #f1f5f9;font-weight:600;color:#0f172a;">{{ $paidAtFormatted }}</td>
                             </tr>
-                            @if($transaksi->snapshot_bank_name || $transaksi->snapshot_account_number || $transaksi->snapshot_institution_name)
                             <tr>
-                                <td style="border-bottom:1px solid #f1f5f9;color:#64748b;">Tujuan Rekening / Institusi</td>
+                                <td style="border-bottom:1px solid #f1f5f9;color:#64748b;">Institusi / Penerima</td>
                                 <td style="border-bottom:1px solid #f1f5f9;font-weight:600;color:#0f172a;">
-                                    {{ $transaksi->snapshot_bank_name ?: $transaksi->snapshot_institution_name }}
+                                    {{ $transaksi->snapshot_bank_name ?: ($transaksi->snapshot_institution_name ?: 'Universitas Catur Insan Cendekia (UCIC)') }}
                                     @if($transaksi->snapshot_account_number)
                                         ({{ $transaksi->snapshot_account_number }})
                                     @endif
@@ -91,7 +90,6 @@
                                     @endif
                                 </td>
                             </tr>
-                            @endif
                             @if($transaksi->verifier)
                             <tr>
                                 <td style="border-bottom:1px solid #f1f5f9;color:#64748b;">Diverifikasi Oleh</td>
