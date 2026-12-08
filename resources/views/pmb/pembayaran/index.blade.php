@@ -860,6 +860,8 @@
                                             'tanggal'          => $tx->tanggal ? \Carbon\Carbon::parse($tx->tanggal)->format('d M Y, H:i') : ($tx->created_at ? $tx->created_at->format('d M Y, H:i') : '-'),
                                             'verified_at'      => $tx->verified_at ? \Carbon\Carbon::parse($tx->verified_at)->format('d M Y, H:i') : null,
                                             'rejection_reason' => $tx->rejection_reason,
+                                            'proof_url'        => $tx->payment_proof_path ? route('pmb.pembayaran.proof', $tx->id) : null,
+                                            'snapshot_bank'    => $tx->snapshot_bank_name ? ($tx->snapshot_bank_name . ($tx->snapshot_account_number ? ' (' . $tx->snapshot_account_number . ')' : '')) : null,
                                         ];
                                     })->values(),
                                 ];
@@ -1562,6 +1564,16 @@
                                                     <!-- Metode -->
                                                     <td class="py-3.5 px-4">
                                                         <span class="inline-flex items-center px-2 py-0.5 rounded text-[10.5px] font-medium bg-slate-100 text-slate-700 border border-slate-200" x-text="trx.metode"></span>
+                                                        <template x-if="trx.snapshot_bank">
+                                                            <div class="text-[10px] text-slate-500 mt-0.5" x-text="trx.snapshot_bank"></div>
+                                                        </template>
+                                                        <template x-if="trx.proof_url">
+                                                            <div class="mt-1">
+                                                                <a :href="trx.proof_url" target="_blank" class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold hover:bg-indigo-100">
+                                                                    Lihat Bukti Transfer
+                                                                </a>
+                                                            </div>
+                                                        </template>
                                                     </td>
 
                                                     <!-- Status -->
@@ -1598,28 +1610,32 @@
                                                                 </form>
                                                             </template>
 
-                                                            @if(!in_array(strtolower(auth()->user()->role ?? ''), ['sales']))
-                                                            <!-- Verifikasi manual jika pending (Admin, HM, & CS) -->
-                                                            <template x-if="!trx.is_verified">
-                                                                <button 
-                                                                    type="button" 
-                                                                    @click="openVerify(trx, selectedCamaba.name)"
-                                                                    class="p-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-600 hover:text-white transition shadow-2xs cursor-pointer"
-                                                                    title="Verifikasi Transaksi Ini"
-                                                                >
-                                                                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
-                                                                </button>
+                                                            @if(!in_array(strtolower(auth()->user()->role ?? ''), ['sales', 'data analyst', 'data-analyst']))
+                                                            <!-- Verifikasi langsung 1 klik dari tabel tanpa modal konfirmasi (Admin, HM, SPV, CS) -->
+                                                            <template x-if="trx.is_pending && trx.metode_raw !== 'MIDTRANS'">
+                                                                <form :action="'{{ url('pmb/pembayaran') }}/' + trx.id + '/verify'" method="POST" data-confirmed="true" class="inline">
+                                                                    @csrf
+                                                                    <button 
+                                                                        type="submit" 
+                                                                        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-emerald-300 bg-emerald-600 text-white hover:bg-emerald-700 text-[10.5px] font-bold transition shadow-2xs cursor-pointer"
+                                                                        title="Verifikasi / Accept Transaksi Ini"
+                                                                    >
+                                                                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
+                                                                        <span>Verifikasi</span>
+                                                                    </button>
+                                                                </form>
                                                             </template>
 
-                                                            <!-- Tolak transaksi jika belum ditolak (Admin, HM, & CS) -->
-                                                            <template x-if="!trx.is_rejected">
+                                                            <!-- Tolak transaksi hanya jika masih pending non-Midtrans -->
+                                                            <template x-if="trx.is_pending && trx.metode_raw !== 'MIDTRANS'">
                                                                 <button 
                                                                     type="button" 
                                                                     @click="openReject(trx, selectedCamaba.name)"
-                                                                    class="p-1.5 rounded-lg border border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-600 hover:text-white transition shadow-2xs cursor-pointer"
+                                                                    class="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-600 hover:text-white text-[10.5px] font-bold transition shadow-2xs cursor-pointer"
                                                                     title="Tolak Transaksi Ini"
                                                                 >
                                                                     <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/></svg>
+                                                                    <span>Tolak</span>
                                                                 </button>
                                                             </template>
                                                             @endif
@@ -1685,7 +1701,7 @@
                     x-transition:leave-end="opacity-0 scale-95 translate-y-4"
                     class="relative bg-white rounded-3xl text-left overflow-hidden shadow-2xl transform transition-all max-w-md w-full border border-slate-100"
                 >
-                    <form :action="verifyUrl" method="POST">
+                    <form :action="verifyUrl" method="POST" data-confirmed="true">
                         @csrf
                         <div class="p-6">
                             <div class="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-4 border border-emerald-100 shadow-2xs">
@@ -1716,6 +1732,12 @@
                                     <span class="text-slate-500">Metode:</span>
                                     <span class="font-bold text-slate-700" x-text="selectedTransaksi.metode"></span>
                                 </div>
+                                <template x-if="selectedTransaksi.proof_url">
+                                    <div class="flex justify-between items-center pt-1 border-t border-slate-200/70">
+                                        <span class="text-slate-500">Bukti Transfer:</span>
+                                        <a :href="selectedTransaksi.proof_url" target="_blank" class="font-bold text-indigo-600 hover:underline">Lihat Bukti Transfer &rarr;</a>
+                                    </div>
+                                </template>
                             </div>
                         </div>
 
@@ -1767,7 +1789,7 @@
                     x-transition:leave-end="opacity-0 scale-95 translate-y-4"
                     class="relative bg-white rounded-3xl text-left overflow-hidden shadow-2xl transform transition-all max-w-md w-full border border-slate-100"
                 >
-                    <form :action="rejectUrl" method="POST">
+                    <form :action="rejectUrl" method="POST" data-confirmed="true">
                         @csrf
                         <div class="p-6">
                             <div class="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mb-4 border border-rose-100 shadow-2xs">
