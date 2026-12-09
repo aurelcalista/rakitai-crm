@@ -35,6 +35,8 @@ Route::post('/presensi/qr/{qrCode}', [\App\Http\Controllers\QuickContactControll
 
 Route::get('/presensi-corporate', [\App\Http\Controllers\QuickContactController::class, 'createCorporate'])->name('kontak-cepat.corporate');
 Route::post('/presensi-corporate', [\App\Http\Controllers\QuickContactController::class, 'storeCorporate'])->name('kontak-cepat.store-corporate');
+Route::get('/presensi-corporate/qr/{qrCode}', [\App\Http\Controllers\QuickContactController::class, 'createCorporateFromQr'])->name('presensi.corporate.qr');
+Route::post('/presensi-corporate/qr/{qrCode}', [\App\Http\Controllers\QuickContactController::class, 'storeCorporateFromQr'])->name('presensi.corporate.qr.submit');
 Route::get('/presensi-corporate/terima-kasih', [\App\Http\Controllers\QuickContactController::class, 'terimaKasihCorporate'])->name('kontak-cepat.terima-kasih-corporate');
 
 Route::get('/presensi/terima-kasih', [\App\Http\Controllers\QuickContactController::class, 'terimaKasih'])->name('kontak-cepat.terima-kasih');

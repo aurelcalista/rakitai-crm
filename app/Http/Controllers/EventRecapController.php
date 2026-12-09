@@ -210,8 +210,29 @@ class EventRecapController extends Controller
             'prodi_id'       => 'nullable|exists:prodis,id',
             'kelas'          => 'nullable|in:Reguler,Karyawan',
             'create_prospek' => 'nullable|boolean',
+            'check_in_now'   => 'nullable|boolean',
+            'qr_code'        => 'nullable|string|max:120',
             'notes'          => 'nullable|string|max:1000',
         ]);
+
+        if ($request->boolean('check_in_now')) {
+            $token = trim((string) (($validated['qr_code'] ?? null) ?: $event->qr_code));
+            if ($token !== $event->qr_code) {
+                return redirect()->back()->withErrors(['qr_code' => 'Token QR Code tidak cocok dengan event ini.']);
+            }
+
+            $checkIn = app(EventAttendanceService::class)->checkInByQr(
+                $event->qr_code,
+                array_merge($validated, ['create_prospek' => $request->boolean('create_prospek')]),
+                Auth::user(),
+                'manual_qr_form'
+            );
+
+            return redirect()->back()->with(
+                ($checkIn['already_attended'] ?? false) ? 'info' : 'success',
+                $checkIn['message'] ?? 'Peserta berhasil didaftarkan dan dicatat hadir.'
+            );
+        }
 
         $result = app(EventAttendanceService::class)->registerParticipant(
             $event,

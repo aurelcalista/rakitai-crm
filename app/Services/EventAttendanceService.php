@@ -235,7 +235,7 @@ class EventAttendanceService
                 'participant'      => $participant,
                 'prospek'          => $prospek,
                 'event'            => $event,
-                'message'          => 'Kehadiran & data prospek dari absensi QR Event berhasil dicatat.',
+                'message'          => 'Kehadiran Anda berhasil dicatat.',
             ];
         });
     }

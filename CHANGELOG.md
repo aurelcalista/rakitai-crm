@@ -39,6 +39,18 @@ Setiap kali AI / coding agent mengerjakan perubahan pada project ini, perubahan 
 
 ---
 
+## [v2.2.2] - 2026-12-09
+
+### Improved
+- **Integrasi Presensi Siswa & Presensi Corporate dengan Rekap Event & Data Analyst**:
+  - Menyambungkan form Presensi Corporate (`/presensi-corporate` & jalur QR baru `/presensi-corporate/qr/{qrCode}`) ke `source_event_id` dan `EventAttendanceService` agar peserta corporate otomatis tercatat di daftar hadir Event dan muncul di Rekap Event serta Dashboard Data Analyst.
+  - Mempertahankan form `/presensi` dan `/presensi-corporate` tanpa dropdown event ketika dibuka tanpa tautan QR (penautan event khusus melalui QR Code Event).
+  - Menampilkan gambar QR Code siap unduh (`.png`) serta tautan salin untuk **Presensi Siswa** dan **Presensi Corporate** pada halaman detail Rekap Event (`/events/rekap/{event}`), beserta perbaikan kontras tombol **Salin Link Corporate**.
+  - Menggabungkan form **Daftarkan Peserta Event** dan **Scan / Check-in Kehadiran QR** menjadi satu form terpadu **Daftarkan & Check-in Peserta Event** (dilengkapi opsi *Langsung catat Hadir (Check-in Event)*) serta menambahkan tombol 1-klik **Tandai Hadir** pada tabel peserta.
+- **Penyesuaian Verifikasi 1-Klik di Data Pembayaran**: Menjadikan tombol **Verifikasi** pada tabel mutasi di `/pmb/pembayaran` langsung diproses dalam 1 klik tanpa modal konfirmasi tambahan.
+
+---
+
 ## [v2.2.1] - 2026-12-08
 
 ### Improved
