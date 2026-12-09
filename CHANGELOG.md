@@ -39,6 +39,72 @@ Setiap kali AI / coding agent mengerjakan perubahan pada project ini, perubahan 
 
 ---
 
+## [v2.2.2] - 2026-12-09
+
+### Improved
+- **Integrasi Presensi Siswa & Presensi Corporate dengan Rekap Event & Data Analyst**:
+  - Menyambungkan form Presensi Corporate (`/presensi-corporate` & jalur QR baru `/presensi-corporate/qr/{qrCode}`) ke `source_event_id` dan `EventAttendanceService` agar peserta corporate otomatis tercatat di daftar hadir Event dan muncul di Rekap Event serta Dashboard Data Analyst.
+  - Mempertahankan form `/presensi` dan `/presensi-corporate` tanpa dropdown event ketika dibuka tanpa tautan QR (penautan event khusus melalui QR Code Event).
+  - Menampilkan gambar QR Code siap unduh (`.png`) serta tautan salin untuk **Presensi Siswa** dan **Presensi Corporate** pada halaman detail Rekap Event (`/events/rekap/{event}`), beserta perbaikan kontras tombol **Salin Link Corporate**.
+  - Menggabungkan form **Daftarkan Peserta Event** dan **Scan / Check-in Kehadiran QR** menjadi satu form terpadu **Daftarkan & Check-in Peserta Event** (dilengkapi opsi *Langsung catat Hadir (Check-in Event)*) serta menambahkan tombol 1-klik **Tandai Hadir** pada tabel peserta.
+- **Penyesuaian Verifikasi 1-Klik di Data Pembayaran**: Menjadikan tombol **Verifikasi** pada tabel mutasi di `/pmb/pembayaran` langsung diproses dalam 1 klik tanpa modal konfirmasi tambahan.
+
+---
+
+## [v2.2.1] - 2026-12-08
+
+### Improved
+- **Penyatuan Alur Accept CS & Sinkronisasi Pembayaran Online (`PaymentVerificationService`)**: Menyatukan verifikasi pembayaran di `Cs\VerifikasiController` dan `Pmb\PmbPembayaranController` dalam `DB::transaction` + `lockForUpdate`, menampilkan seluruh jenis pembayaran di halaman verifikasi CS (dengan tombol **Cek Status Online** untuk sinkronisasi otomatis Midtrans, tanpa override paksa), serta menambahkan tautan menu **Verifikasi Pembayaran** langsung di sidebar CS/HM/Admin dan viewer bukti transfer di modal Data Pembayaran.
+- **Pemisahan Bukti Pembayaran Transfer Rekening vs Offline Kasir**: Transfer bank (`bank_transfer`) tetap mewajibkan upload bukti transfer untuk direview CS/HM, sedangkan pembayaran offline kasir (`offline_cash`) tidak perlu mengunggah file bukti dan langsung diajukan via sistem.
+- **Kunjungan Lintas Role & Keterangan Petugas Berbeda (`KunjunganPolicy`, `Kunjungan`)**: Membuka akses `view` dan penambahan kunjungan/kunjungan lanjutan lintas role (`Sales`, `CS`, `SPV`, `HM`, `Admin`, `EO`) berdasarkan hak akses tanpa sekat kepemilikan, menambahkan kolom `created_by_role`, menyatukan pengelompokan tempat yang sama berdasarkan `jenis + tujuan_id`, serta menampilkan keterangan petugas berbeda (`Dilanjutkan oleh ... — sebelumnya oleh ...`).
+
+### Fixed
+- **Pencegahan Pembayaran Dobel & Deteksi DPP Lunas**: Mengunci komponen biaya berstatus `menunggu_verifikasi` di checklist portal Camaba & backend agar tidak bisa dibayar ulang, memperbaiki `VoucherDiscountService::getVerifiedDppPaidAmount()` agar membaca `selected_items`, menutup otomatis tagihan `pending` yang komponennya sudah lunas/diproses di transaksi lain, serta menambahkan label komponen spesifik (`display_title`, `display_badge_label`) di riwayat pembayaran.
+- **Keunikan Nomor Registrasi PMB (`Prospek::generateUniqueNoRegistrasi`)**: Mencegah duplikasi `no_registrasi` ketika terdapat data di Trash (`withTrashed()`) dan mencegah pembuatan prospek duplikat bila data akun Camaba sedang berada di Trash.
+- **Pengaturan Metode Pembayaran**: Memangkas duplikat sub-kanal (`virtual_account`, `qris`, `ewallet`) sehingga Admin hanya mengelola 3 metode utama (`Pembayaran Online`, `Transfer Bank (Manual)`, dan `Pembayaran Offline (Kasir Kampus)`).
+
+---
+
+## [v2.2.0] - 2026-12-04
+
+### Added
+- **Integrasi Peserta Event & Absensi QR Code**:
+  - Penambahan tabel `event_participants` dengan constraint unik `(event_id, participant_key)` dan kolom `prospeks.source_event_id` untuk menghubungkan peserta event, hasil scan QR Code (`events.qr_code`), dan prospek PMB secara otomatis tanpa duplikasi scan ganda.
+  - Halaman detail rekap event (`/events/rekap/{event}`) menampilkan token & tautan QR Code absensi, form pendaftaran peserta, form check-in QR, daftar peserta terdaftar vs hadir (`hadir`/`terdaftar`), serta timestamp scan QR (`attended_at`).
+  - Integrasi endpoint presensi publik (`/presensi/qr/{qrCode}`) dan API (`/api/v1/presensi/scan-qr`) dengan `EventAttendanceService` agar scan QR otomatis mencatat kehadiran dan menautkan/membuat prospek PMB (`source_event_id`), serta menampilkan rekap event dan prospek dari acara langsung pada dashboard `Data Analyst`.
+- **Pengaturan Metode Pembayaran & Pembayaran Offline**:
+  - Penambahan tabel `payment_methods` (`Pembayaran Online`, `Transfer Bank`, `Pembayaran Offline (Kasir Kampus)`, `Virtual Account`, `QRIS`, `E-Wallet`) serta kolom `method_type` dan `institution_name` pada `bank_accounts` dengan fitur aktif/nonaktif seluruh metode di panel Admin (`/admin/bank-accounts`).
+  - Penambahan kolom snapshot rekening/institusi, metode, dan path bukti pembayaran privat (`local` disk) pada `transaksis`, serta tabel `transaksi_status_logs` untuk audit riwayat perubahan status pembayaran.
+  - Alur unggah bukti pembayaran offline oleh Camaba (`/pmb/akun/pembayaran/offline`, `/pmb/akun/pembayaran/{transaksi}/upload-proof`), akses berkas bukti otorisasi ketat (`/pmb/pembayaran/proof/{transaksi}`), dan verifikasi/penolakan transaksi offline oleh `CS`, `HM`, dan `Admin` dengan `DB::transaction` dan `lockForUpdate`.
+- **Email Bukti Pembayaran Otomatis**:
+  - Penambahan `payment_email_logs` (unique per `transaksi_id` + `email_type`), `PaymentReceiptMail`, `SendPaymentReceiptJob`, `PaymentReceiptService`, dan template HTML `emails.payment-receipt`.
+  - Pengiriman otomatis bukti pembayaran setelah transaksi berubah menjadi `verified` baik melalui webhook pembayaran online maupun verifikasi manual `CS`/`HM`/`Admin`, lengkap dengan tombol kirim ulang manual (`/pmb/pembayaran/{id}/send-receipt`).
+
+### Improved
+- **Tampilan Pembayaran Online**: Menghapus istilah teknis `Midtrans` / `Midtrans Snap` dari antarmuka pengguna PMB (`camaba-pay`, `portal/pembayaran`, `portal/dashboard`, `portal/bantuan`, `portal/status`, `pendaftar/show`, `cs/verifikasi`) menjadi `Pembayaran Online` dengan tetap mempertahankan integrasi gateway dan verifikasi signature SHA-512.
+- **Riwayat Kunjungan & Hak Akses**: Penambahan `Gate::forUser()->authorize('create', ...)` dan penetapan petugas otomatis di sisi server pada `MobileFormController`, penambahan filter petugas dan status tindak lanjut pada `kunjungan/index`, `admin/kunjungan/index`, serta `ExportController::exportKunjungan`.
+- **Ekspor Excel Event Recap**: Penambahan kolom hadir QR, tidak hadir, persentase kehadiran, dan sheet kedua `Daftar Peserta Event` pada `/events/rekap/export` dan `AnalystExportService::exportEvent`.
+
+### Fixed
+- **Data Analyst Event Filter**: Resolusi tahun akademik pada query rekap event di `DataAnalystController` agar mendukung nama maupun ID tahun akademik sesuai filter aktif.
+- **Guard Status Pembayaran**: Pencegahan penurunan status transaksi yang sudah `verified` ke `pending` akibat callback terlambat di `MidtransService::processNotification()`.
+
+---
+
+## [v2.1.1] - 2026-12-04
+
+### Fixed
+- **Data Analyst**: Penyempurnaan menyeluruh kualifikasi nama tabel eksplisit (`prospeks.*`, `follow_ups.*`, `transaksis.*`, `kunjungans.*`, `users.*`, `sekolahs.*`, `prodis.*`, `wilayahs.*`) di seluruh query `DataAnalystController` dan `AnalystExportService` untuk mencegah error `ambiguous column` (`user_id`, `status`, `created_at`, `tanggal`, `id`, dll.).
+- **Data Analyst**: Perbaikan literal string SQL berpetik ganda (`"Prodi Lainnya"`, `"Belum Memilih Prodi"`, `"Luar Wilayah Terdaftar"`) menjadi petik tunggal agar kompatibel di MySQL strict mode dan SQLite.
+- **Data Analyst**: Perbaikan perhitungan `$duplicateWaCount` di `DataAnalystController::index()` dan `AnalystExportService::exportSummary()` menggunakan subquery `fromSub` agar menghitung jumlah nomor WhatsApp unik yang duplikat secara akurat (bukan jumlah baris pada grup pertama).
+- **Otorisasi Read-Only Data Analyst & Prospek**: Penambahan `Gate::authorize('create', Prospek::class)` pada `CrmController::prospekStore()` dan `CrmController::prospekPresensiManual()` serta pembatasan `ProspekPolicy::delete()` agar `Sales` hanya dapat menghapus prospek miliknya sendiri.
+
+### Improved
+- **Data Analyst**: Penyempurnaan kalkulasi kecepatan respon pertama (`$firstFollowUps` & `$firstCsFollowUps`) menggunakan `MIN(follow_ups.created_at)` per prospek dengan tetap mempertahankan filter `follow_ups.user_id` agar metrik mencerminkan kinerja aktual petugas bersangkutan.
+- **Data Analyst**: Sinkronisasi filter aktif (`wilayah_id`, `sales_id`, `ta`, `from_date`, `to_date`, `gelombang`) pada ekspor `AnalystExportService` (`exportTransaksi`, `exportPerformaSales`, `exportSekolah`, `exportSummary`) serta dukungan `COALESCE(kunjungans.user_id, kunjungans.sales_id)` pada rekap kunjungan lintas role.
+
+---
+
 ## [v2.1.0] - 2026-12-03
 
 ### Added

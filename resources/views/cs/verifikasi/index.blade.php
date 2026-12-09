@@ -37,7 +37,7 @@
                         </span>
                     @endif
                 </h2>
-                <p class="text-xs text-slate-500 mt-0.5">Monitoring pembayaran mandiri calon mahasiswa via Midtrans secara real-time.</p>
+                <p class="text-xs text-slate-500 mt-0.5">Monitoring pembayaran online otomatis &amp; verifikasi pembayaran offline/transfer calon mahasiswa secara real-time.</p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
                 <a 
@@ -377,6 +377,10 @@
                                             'rejecter_name'    => $trx->rejecter?->name ?? null,
                                             'rejected_at'      => $trx->rejected_at ? $trx->rejected_at->format('d/m/Y H:i') : null,
                                             'rejection_reason' => $trx->rejection_reason ?? null,
+                                            'proof_url'        => $trx->payment_proof_path ? route('pmb.pembayaran.proof', $trx->id) : null,
+                                            'snapshot_bank'    => $trx->snapshot_bank_name ? ($trx->snapshot_bank_name . ($trx->snapshot_account_number ? ' (' . $trx->snapshot_account_number . ')' : '')) : null,
+                                            'email_status'     => $trx->latestReceiptEmailLog?->status ?? null,
+                                            'email_recipient'  => $trx->latestReceiptEmailLog?->recipient_email ?? null,
                                             'checklist'        => $trx->getChecklistArrayForJson(),
                                         ];
                                     @endphp
@@ -422,7 +426,7 @@
                                                 <svg class="w-3.5 h-3.5 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
                                                 </svg>
-                                                <span>{{ $trx->jenis }}</span>
+                                                <span>{{ $trx->display_badge_label }}</span>
                                             </div>
                                         </td>
                                         {{-- Kategori --}}
@@ -444,7 +448,18 @@
                                             <span class="px-2 py-0.5 rounded-md border font-semibold text-[10px] inline-flex items-center gap-1 {{ $m['color'] }}">
                                                 {{ $m['label'] }}
                                             </span>
-
+                                            @if($trx->payment_proof_path)
+                                                <div class="mt-1">
+                                                    <a href="{{ route('pmb.pembayaran.proof', $trx->id) }}" target="_blank" class="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-600 hover:underline">
+                                                        Lihat Bukti Transfer
+                                                    </a>
+                                                </div>
+                                            @endif
+                                            @if($trx->snapshot_bank_name)
+                                                <div class="text-[10px] text-slate-500 mt-0.5">
+                                                    Tujuan: {{ $trx->snapshot_bank_name }} ({{ $trx->snapshot_account_number }})
+                                                </div>
+                                            @endif
                                             @if($trx->notes)
                                                 <div class="mt-1 text-[10px] text-slate-600 bg-slate-50 p-1.5 rounded-lg border border-slate-100 max-w-xs leading-tight font-medium">
                                                     {{ $trx->notes }}
@@ -466,8 +481,11 @@
                                                     <span>Rincian</span>
                                                 </button>
 
-                                                @if(!in_array(strtolower(auth()->user()->role ?? ''), ['cs', 'sales']))
-                                                {{-- Tombol Verifikasi (Admin/HM Only) --}}
+                                                @php
+                                                    $isOnlineGatewayTrx = strtoupper((string) $trx->metode_pembayaran) === 'MIDTRANS';
+                                                @endphp
+                                                @if(!$isOnlineGatewayTrx)
+                                                {{-- Tombol Verifikasi (Offline / Transfer Manual untuk CS, HM, Admin) --}}
                                                 <form action="{{ route('cs.verifikasi.verify', $trx->id) }}" method="POST"
                                                       onsubmit="event.preventDefault(); confirmVerifyPayment(this, '{{ addslashes($camabaName) }}', '{{ number_format($trx->nominal, 0, ',', '.') }}');">
                                                     @csrf
@@ -478,7 +496,7 @@
                                                     </button>
                                                 </form>
 
-                                                {{-- Tombol Tolak (Admin/HM Only) --}}
+                                                {{-- Tombol Tolak --}}
                                                 <button type="button"
                                                     @click="openRejectModal({{ $trx->id }}, {{ json_encode($camabaName) }}, {{ json_encode(number_format($trx->nominal, 0, ',', '.')) }})"
                                                     class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-bold transition flex items-center gap-1 cursor-pointer">
@@ -486,9 +504,15 @@
                                                     <span>Tolak</span>
                                                 </button>
                                                 @else
-                                                <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-                                                    Menunggu Midtrans
-                                                </span>
+                                                {{-- Pembayaran Online: sinkronisasi status otomatis dari gateway --}}
+                                                <form action="{{ route('cs.verifikasi.verify', $trx->id) }}" method="POST" class="inline">
+                                                    @csrf
+                                                    <button type="submit"
+                                                        class="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold transition cursor-pointer"
+                                                        title="Periksa status terbaru langsung ke sistem pembayaran online">
+                                                        Cek Status Online
+                                                    </button>
+                                                </form>
                                                 @endif
                                             </div>
                                         </td>
@@ -636,6 +660,10 @@
                                             'rejecter_name'    => $primaryTrx->rejecter?->name ?? null,
                                             'rejected_at'      => $primaryTrx->rejected_at ? $primaryTrx->rejected_at->format('d/m/Y H:i') : null,
                                             'rejection_reason' => $allRejections ?: null,
+                                            'proof_url'        => $primaryTrx->payment_proof_path ? route('pmb.pembayaran.proof', $primaryTrx->id) : null,
+                                            'snapshot_bank'    => $primaryTrx->snapshot_bank_name ? ($primaryTrx->snapshot_bank_name . ($primaryTrx->snapshot_account_number ? ' (' . $primaryTrx->snapshot_account_number . ')' : '')) : null,
+                                            'email_status'     => $primaryTrx->latestReceiptEmailLog?->status ?? null,
+                                            'email_recipient'  => $primaryTrx->latestReceiptEmailLog?->recipient_email ?? null,
                                             'checklist'        => $primaryTrx->getChecklistArrayForJson(),
                                             'items'            => $group['items'],
                                         ];
@@ -783,14 +811,24 @@
                                                 <span class="text-slate-400">-</span>
                                             @endif
                                         </td>
-                                        {{-- Aksi (Rincian) --}}
+                                        {{-- Aksi (Rincian & Resend Email Bukti) --}}
                                         <td class="px-4 py-3.5 text-center whitespace-nowrap">
-                                            <button type="button"
-                                                @click="openDetailModal({{ json_encode($trxJson) }})"
-                                                class="px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[10px] font-bold transition flex items-center justify-center gap-1 mx-auto cursor-pointer">
-                                                <svg class="w-3 h-3 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
-                                                <span>Rincian</span>
-                                            </button>
+                                            <div class="inline-flex items-center gap-1.5">
+                                                <button type="button"
+                                                    @click="openDetailModal({{ json_encode($trxJson) }})"
+                                                    class="px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[10px] font-bold transition flex items-center justify-center gap-1 cursor-pointer">
+                                                    <svg class="w-3 h-3 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+                                                    <span>Rincian</span>
+                                                </button>
+                                                @if($primaryTrx->payment_status === \App\Models\Transaksi::STATUS_VERIFIED)
+                                                    <form action="{{ route('pmb.pembayaran.send-receipt', $primaryTrx->id) }}" method="POST" class="inline">
+                                                        @csrf
+                                                        <button type="submit" class="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[10px] font-bold transition cursor-pointer" title="Kirim / Kirim Ulang Email Bukti Pembayaran">
+                                                            Email Bukti
+                                                        </button>
+                                                    </form>
+                                                @endif
+                                            </div>
                                         </td>
                                     </tr>
                                 @endforeach
@@ -949,6 +987,26 @@
                                     </div>
                                 </div>
 
+                                <template x-if="selectedTrx.proof_url">
+                                    <div class="pt-2 border-t border-slate-200/60 flex items-center justify-between">
+                                        <span class="text-slate-500 font-semibold">Bukti Transfer Rekening:</span>
+                                        <a :href="selectedTrx.proof_url" target="_blank" class="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold hover:bg-indigo-100">
+                                            Lihat Bukti Transfer &rarr;
+                                        </a>
+                                    </div>
+                                </template>
+                                <template x-if="selectedTrx.snapshot_bank">
+                                    <div class="pt-2 border-t border-slate-200/60 flex items-center justify-between">
+                                        <span class="text-slate-500">Rekening Tujuan (Snapshot):</span>
+                                        <span class="font-bold text-slate-800" x-text="selectedTrx.snapshot_bank"></span>
+                                    </div>
+                                </template>
+                                <template x-if="selectedTrx.email_status">
+                                    <div class="pt-2 border-t border-slate-200/60 flex items-center justify-between">
+                                        <span class="text-slate-500">Email Bukti Pembayaran:</span>
+                                        <span class="font-bold uppercase" :class="selectedTrx.email_status === 'sent' ? 'text-emerald-700' : 'text-rose-700'" x-text="selectedTrx.email_status + (selectedTrx.email_recipient ? ' (' + selectedTrx.email_recipient + ')' : '')"></span>
+                                    </div>
+                                </template>
                                 <template x-if="selectedTrx.notes">
                                     <div class="pt-2 border-t border-slate-200/60">
                                         <span class="text-slate-400 block text-[10px]">Catatan / Info Rekening:</span>

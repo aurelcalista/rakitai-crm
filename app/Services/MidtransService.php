@@ -287,17 +287,18 @@ class MidtransService
     {
         $catalog = self::getBiayaCatalog($prospek, $uktPeriod);
         $paid = self::resolvePaidItems($prospek);
+        $waiting = self::resolveWaitingVerificationItems($prospek);
 
         $pricePendaftaran  = (int) ($catalog['pendaftaran']['price'] ?? 0);
         $pricePerlengkapan = (int) ($catalog['perlengkapan']['price'] ?? 0);
         $priceDpp          = (int) ($catalog['dpp']['base_price'] ?? $catalog['dpp']['price'] ?? 0);
         $priceUangGedung   = (int) ($catalog['uang_gedung']['price'] ?? 0);
 
-        $donePendaftaran  = !empty($paid['pendaftaran']) || $pricePendaftaran <= 0 || in_array('pendaftaran', $currentlySelected, true);
-        $donePerlengkapan = $donePendaftaran && (!empty($paid['perlengkapan']) || $pricePerlengkapan <= 0 || in_array('perlengkapan', $currentlySelected, true));
+        $donePendaftaran  = !empty($paid['pendaftaran']) || !empty($waiting['pendaftaran']) || $pricePendaftaran <= 0 || in_array('pendaftaran', $currentlySelected, true);
+        $donePerlengkapan = $donePendaftaran && (!empty($paid['perlengkapan']) || !empty($waiting['perlengkapan']) || $pricePerlengkapan <= 0 || in_array('perlengkapan', $currentlySelected, true));
         $doneStage1       = $donePendaftaran && $donePerlengkapan;
-        $doneDpp          = $doneStage1 && (!empty($paid['dpp']) || $priceDpp <= 0 || in_array('dpp', $currentlySelected, true));
-        $doneUangGedung   = $doneDpp && (!empty($paid['uang_gedung']) || $priceUangGedung <= 0 || in_array('uang_gedung', $currentlySelected, true));
+        $doneDpp          = $doneStage1 && (!empty($paid['dpp']) || !empty($waiting['dpp']) || $priceDpp <= 0 || in_array('dpp', $currentlySelected, true));
+        $doneUangGedung   = $doneDpp && (!empty($paid['uang_gedung']) || !empty($waiting['uang_gedung']) || $priceUangGedung <= 0 || in_array('uang_gedung', $currentlySelected, true));
 
         $unlocked = [
             'pendaftaran'  => true,
@@ -316,10 +317,11 @@ class MidtransService
         ];
 
         return [
-            'catalog'      => $catalog,
-            'paid'         => $paid,
-            'unlocked'     => $unlocked,
-            'lock_reasons' => $lockReasons,
+            'catalog'              => $catalog,
+            'paid'                 => $paid,
+            'waiting_verification' => $waiting,
+            'unlocked'             => $unlocked,
+            'lock_reasons'         => $lockReasons,
         ];
     }
 
@@ -415,6 +417,97 @@ class MidtransService
      *
      * @return array{perlengkapan: bool, pendaftaran: bool, dpp: bool, uang_gedung: bool, ukt: bool}
      */
+    /**
+     * Cek komponen biaya mana saja yang sedang berada pada status menunggu verifikasi CS/HM.
+     *
+     * @return array<string, bool>
+     */
+    public static function resolveWaitingVerificationItems(?Prospek $prospek): array
+    {
+        $waiting = [
+            'perlengkapan' => false,
+            'pendaftaran'  => false,
+            'dpp'          => false,
+            'uang_gedung'  => false,
+            'ukt'          => false,
+        ];
+
+        if (!$prospek) {
+            return $waiting;
+        }
+
+        $waitingTrxs = $prospek->transaksis()
+            ->where('payment_status', Transaksi::STATUS_WAITING_VERIFICATION)
+            ->get();
+
+        foreach ($waitingTrxs as $wt) {
+            $itemsInTrx = self::resolveInitialItems($wt);
+            foreach (['perlengkapan', 'pendaftaran', 'dpp', 'uang_gedung', 'ukt'] as $key) {
+                if (!empty($itemsInTrx[$key])) {
+                    $waiting[$key] = true;
+                }
+            }
+        }
+
+        return $waiting;
+    }
+
+    /**
+     * Tutup otomatis transaksi pending (belum dibayar) lain milik prospek yang komponennya sudah lunas
+     * atau sedang menunggu verifikasi pada transaksi lain agar riwayat pembayaran tidak menumpuk/dobel.
+     */
+    public static function closeSupersededPendingTransactions(Transaksi $verifiedTrx): void
+    {
+        $prospek = $verifiedTrx->prospek?->fresh('transaksis');
+        if (!$prospek) {
+            return;
+        }
+
+        self::reconcileSupersededPendingForProspek($prospek, $verifiedTrx->id, $verifiedTrx->order_id);
+    }
+
+    /**
+     * Rekonsiliasi dan tutup transaksi pending (belum dibayar) milik prospek apabila seluruh komponennya
+     * sudah berstatus lunas (verified) pada transaksi lain.
+     */
+    public static function reconcileSupersededPendingForProspek(?Prospek $prospek, ?int $excludeTrxId = null, ?string $refOrderId = null): void
+    {
+        if (!$prospek) {
+            return;
+        }
+
+        $prospek->load('transaksis');
+        $paidItems = self::resolvePaidItems($prospek);
+        $waitingItems = self::resolveWaitingVerificationItems($prospek);
+
+        $pendingOthers = $prospek->transaksis()
+            ->when($excludeTrxId, fn($q) => $q->where('id', '!=', $excludeTrxId))
+            ->where('payment_status', Transaksi::STATUS_PENDING)
+            ->get();
+
+        foreach ($pendingOthers as $pendingTrx) {
+            $items = array_keys(array_filter(self::resolveInitialItems($pendingTrx)));
+            if (empty($items)) {
+                continue;
+            }
+
+            $allCoveredByPaid = collect($items)->every(fn($k) => !empty($paidItems[$k]));
+            $allCoveredByWaiting = collect($items)->every(fn($k) => !empty($paidItems[$k]) || !empty($waitingItems[$k]));
+
+            if ($allCoveredByPaid || $allCoveredByWaiting) {
+                $reason = $allCoveredByPaid
+                    ? ('Otomatis ditutup karena komponen biaya sudah lunas pada transaksi' . ($refOrderId ? " {$refOrderId}." : ' lain.'))
+                    : 'Otomatis ditutup karena komponen biaya sedang menunggu verifikasi pada transaksi lain.';
+
+                $pendingTrx->update([
+                    'payment_status'   => Transaksi::STATUS_REJECTED,
+                    'rejected_at'      => now(),
+                    'rejection_reason' => $reason,
+                ]);
+            }
+        }
+    }
+
     public static function resolvePaidItems(?Prospek $prospek): array
     {
         $paid = [
@@ -958,6 +1051,13 @@ class MidtransService
                         throw new InvalidArgumentException("Seluruh komponen pembayaran yang dipilih sudah lunas.");
                     }
                     $selectedItemKeys = $unpaidKeys;
+
+                    $waitingItems = self::resolveWaitingVerificationItems($lockedProspek);
+                    foreach ($selectedItemKeys as $reqKey) {
+                        if (!empty($waitingItems[$reqKey])) {
+                            throw new InvalidArgumentException("Komponen biaya '{$reqKey}' sedang menunggu verifikasi dan tidak dapat dibayar ulang.");
+                        }
+                    }
 
                     $gate = self::getSequentialGateState($lockedProspek, $uktPeriod, $selectedItemKeys);
                     foreach ($selectedItemKeys as $reqKey) {
@@ -1552,8 +1652,20 @@ class MidtransService
                     'payment_type' => $paymentType,
                 ]);
 
+                $transaksi->recordStatusChange(
+                    null,
+                    $oldPaymentStatus,
+                    Transaksi::STATUS_VERIFIED,
+                    'Terverifikasi otomatis melalui Pembayaran Online (' . ($paymentType ?: 'Gateway') . ')'
+                );
+
                 // Notifikasi ke seluruh role yang berwenang (Admin, CS, HM, SPV, Sales)
                 PaymentNotificationService::notifyAllRoles($transaksi, 'verified');
+
+                self::closeSupersededPendingTransactions($transaksi);
+
+                // Kirim email bukti pembayaran otomatis setelah commit
+                PaymentReceiptService::dispatchAfterCommit($transaksi, null);
 
                 return [
                     'status'         => 'success',
@@ -1565,6 +1677,15 @@ class MidtransService
 
             // Kasus 2: Pembayaran PENDING
             if ($transactionStatus === 'pending') {
+                if ($oldPaymentStatus === Transaksi::STATUS_VERIFIED) {
+                    return [
+                        'status'         => 'already_verified',
+                        'order_id'       => $transaksi->order_id,
+                        'payment_status' => Transaksi::STATUS_VERIFIED,
+                        'message'        => 'Transaksi sudah terverifikasi sebelumnya; status pending diabaikan.',
+                    ];
+                }
+
                 $transaksi->update([
                     'payment_status'   => Transaksi::STATUS_PENDING,
                     'payment_type'     => $paymentType,

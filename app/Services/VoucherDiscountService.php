@@ -106,15 +106,22 @@ class VoucherDiscountService
             $detail = (string) $vt->detail_pembayaran;
             $jenis = (string) $vt->jenis;
             $nom = (int) round((float) $vt->nominal);
+            $selectedItems = is_array($vt->selected_items) ? $vt->selected_items : [];
 
-            $hasPerlengkapan = str_contains($detail, 'Perlengkapan') || $jenis === 'Perlengkapan';
-            $hasPendaftaran  = str_contains($detail, 'Pendaftaran') || str_contains($detail, 'Formulir')
-                || (empty($detail) && in_array($jenis, ['Beli Formulir', 'Pendaftaran', 'Biaya Pendaftaran'], true));
-            $hasDpp          = str_contains($detail, 'DPP') || str_contains($detail, 'Pengembangan Pendidikan') || $jenis === 'DPP';
-            $hasGedung       = str_contains($detail, 'Gedung') || str_contains($detail, 'Uang Gedung') || $jenis === 'Gedung';
+            $hasPerlengkapan = in_array('perlengkapan', $selectedItems, true)
+                || str_contains($detail, 'Perlengkapan') || $jenis === 'Perlengkapan';
+            $hasPendaftaran  = in_array('pendaftaran', $selectedItems, true)
+                || str_contains($detail, 'Pendaftaran') || str_contains($detail, 'Formulir')
+                || (empty($detail) && empty($selectedItems) && in_array($jenis, ['Beli Formulir', 'Pendaftaran', 'Biaya Pendaftaran'], true));
+            $hasDpp          = in_array('dpp', $selectedItems, true)
+                || str_contains($detail, 'DPP') || str_contains($detail, 'Pengembangan Pendidikan') || $jenis === 'DPP';
+            $hasGedung       = in_array('uang_gedung', $selectedItems, true)
+                || str_contains($detail, 'Gedung') || str_contains($detail, 'Uang Gedung') || $jenis === 'Gedung';
+            $hasUkt          = in_array('ukt', $selectedItems, true)
+                || str_contains($detail, 'UKT') || str_contains($detail, 'Kuliah Tunggal') || $jenis === 'UKT';
 
             if ($hasDpp) {
-                $otherCount = ($hasPerlengkapan ? 1 : 0) + ($hasPendaftaran ? 1 : 0) + ($hasGedung ? 1 : 0);
+                $otherCount = ($hasPerlengkapan ? 1 : 0) + ($hasPendaftaran ? 1 : 0) + ($hasGedung ? 1 : 0) + ($hasUkt ? 1 : 0);
                 if ($otherCount === 0) {
                     $paid += $nom;
                 } else {
@@ -127,7 +134,7 @@ class VoucherDiscountService
                         $paid += $baseDpp;
                     }
                 }
-            } elseif (empty($detail) && !in_array($jenis, ['Perlengkapan', 'Pendaftaran', 'Gedung', 'UKT'], true)) {
+            } elseif (empty($detail) && empty($selectedItems) && !in_array($jenis, ['Perlengkapan', 'Pendaftaran', 'Gedung', 'UKT'], true)) {
                 if (in_array($nom, [500000, 800000, 1100000, 1400000], true)) {
                     $paid += 500000;
                 }

@@ -80,6 +80,31 @@
                         </div>
                     @endif
 
+                    @if(!empty($qrInvalid))
+                        <div class="bg-amber-50 border border-amber-200 text-amber-800 px-4 py-3 rounded-xl text-xs font-medium">
+                            Kode QR Event tidak dikenali. Anda tetap dapat mengisi form presensi reguler di bawah ini.
+                        </div>
+                    @endif
+
+                    @if(!empty($event))
+                        <div class="bg-indigo-50 border border-indigo-200 rounded-2xl p-4 flex items-start gap-3">
+                            <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                                <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" /></svg>
+                            </div>
+                            <div class="text-xs">
+                                <div class="font-extrabold text-indigo-900 uppercase tracking-wider text-[10px]">Absensi QR Kegiatan PMB</div>
+                                <div class="font-bold text-slate-900 text-sm mt-0.5">{{ $event->name ?: $event->nama }}</div>
+                                <div class="text-slate-600 mt-0.5">
+                                    {{ $event->tanggal ? \Carbon\Carbon::parse($event->tanggal)->translatedFormat('d M Y') : '' }}
+                                    {{ $event->lokasi ? ' • ' . $event->lokasi : '' }}
+                                </div>
+                            </div>
+                        </div>
+                        <input type="hidden" name="event_qr" value="{{ $event->qr_code }}">
+                    @elseif(!empty($eventQr) && empty($qrInvalid))
+                        <input type="hidden" name="event_qr" value="{{ $eventQr }}">
+                    @endif
+
                     <input type="hidden" name="jenis_instansi" value="Sekolah">
 
                     <!-- Nama Lengkap -->

@@ -346,7 +346,7 @@ class CsCollaborativeVisitTest extends TestCase
     }
 
     /**
-     * Scenario 8: An unrelated CS user cannot access a report they are not associated with.
+     * Scenario 8: Unrelated CS can view & follow up cross-role visits, but cannot edit/delete others' visit records.
      */
     public function test_8_unrelated_cs_user_cannot_access_report_they_are_not_associated_with(): void
     {
@@ -357,21 +357,22 @@ class CsCollaborativeVisitTest extends TestCase
         $this->actingAs($this->adinda)->post(route('kunjungan.store'), $payload);
         $visit = Kunjungan::first();
 
-        // Adinda can access show
+        // Adinda & Arel (participant) can view & update
         $this->actingAs($this->adinda)->get(route('kunjungan.show', $visit->id))->assertOk();
-
-        // Arel (participant) can access show
         $this->actingAs($this->arel)->get(route('kunjungan.show', $visit->id))->assertOk();
 
-        // Unrelated CS user CANNOT access show (403 Forbidden)
-        $unrelatedShow = $this->actingAs($this->unrelatedCs)->get(route('kunjungan.show', $visit->id));
-        $unrelatedShow->assertForbidden();
-
-        // Unrelated CS history does NOT include the visit in its dataset
+        // Unrelated CS user CAN view & see in listing for cross-role follow-up...
+        $this->actingAs($this->unrelatedCs)->get(route('kunjungan.show', $visit->id))->assertOk();
         $unrelatedHistory = $this->actingAs($this->unrelatedCs)->get(route('kunjungan.index'));
-        $unrelatedVisits = $unrelatedHistory->viewData('visits');
-        $this->assertEmpty($unrelatedVisits);
-        $unrelatedHistory->assertDontSee($visit->nomor);
+        $unrelatedHistory->assertOk();
+        $unrelatedHistory->assertSee($visit->nomor);
+
+        // ...but CANNOT update or delete a report they are not associated with (403 Forbidden)
+        $this->actingAs($this->unrelatedCs)->put(route('kunjungan.update', $visit->id), [
+            'tujuan_kunjungan' => 'Ubah paksa',
+            'hasil'            => 'Diubah',
+        ])->assertForbidden();
+        $this->actingAs($this->unrelatedCs)->delete(route('kunjungan.destroy', $visit->id))->assertForbidden();
     }
 
     /**

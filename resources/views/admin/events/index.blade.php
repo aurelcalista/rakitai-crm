@@ -30,6 +30,47 @@
         this.copiedQr = true;
         setTimeout(() => this.copiedQr = false, 2000);
     },
+    renderDetailQr(qrCode) {
+        if (!qrCode || typeof QRCode === 'undefined') return;
+        const origin = window.location.origin;
+        const siswaUrl = `${origin}/presensi/qr/${qrCode}`;
+        const corpUrl = `${origin}/presensi-corporate/qr/${qrCode}`;
+        const siswaEl = document.getElementById('detail-qr-siswa');
+        const corpEl = document.getElementById('detail-qr-corp');
+        if (siswaEl) {
+            siswaEl.innerHTML = '';
+            new QRCode(siswaEl, { text: siswaUrl, width: 108, height: 108, colorDark: '#0f172a', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.M });
+        }
+        if (corpEl) {
+            corpEl.innerHTML = '';
+            new QRCode(corpEl, { text: corpUrl, width: 108, height: 108, colorDark: '#0f172a', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.M });
+        }
+    },
+    downloadDetailQr(containerId, filename) {
+        const container = document.getElementById(containerId);
+        if (!container) return;
+        const srcCanvas = container.querySelector('canvas');
+        const srcImg = container.querySelector('img');
+        let dataUrl = null;
+        if (srcCanvas) {
+            const pad = 16;
+            const out = document.createElement('canvas');
+            out.width = srcCanvas.width + pad * 2;
+            out.height = srcCanvas.height + pad * 2;
+            const ctx = out.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, out.width, out.height);
+            ctx.drawImage(srcCanvas, pad, pad);
+            dataUrl = out.toDataURL('image/png');
+        } else if (srcImg && srcImg.src) {
+            dataUrl = srcImg.src;
+        }
+        if (!dataUrl) return;
+        const link = document.createElement('a');
+        link.download = filename;
+        link.href = dataUrl;
+        link.click();
+    },
     getSalesForSpv(spvId) {
         if (!this.detailEvent || !this.detailEvent.sales) return [];
         return this.detailEvent.sales.filter(s => s.pivot && s.pivot.assigned_by_spv_id == spvId);
@@ -309,6 +350,35 @@
                         </div>
                     </div>
 
+                    <!-- QR Code Presensi (Unduh PNG) -->
+                    <template x-if="detailEvent.qr_code">
+                        <div x-effect="if (modalDetailEvent && detailEvent && detailEvent.qr_code) { $nextTick(() => renderDetailQr(detailEvent.qr_code)); }">
+                            <h4 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">QR Code Absensi Event</h4>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 border border-slate-200 rounded-xl p-4">
+                                <div class="bg-white p-3 rounded-xl border border-slate-200 flex items-center gap-3">
+                                    <div id="detail-qr-siswa" class="w-28 h-28 flex items-center justify-center shrink-0"></div>
+                                    <div class="min-w-0 flex-1 space-y-2">
+                                        <div class="text-xs font-bold text-indigo-700 uppercase">QR Presensi Siswa</div>
+                                        <p class="text-[11px] text-slate-500 break-all" x-text="`${window.location.origin}/presensi/qr/${detailEvent.qr_code}`"></p>
+                                        <button type="button" @click="downloadDetailQr('detail-qr-siswa', `qr-siswa-${detailEvent.qr_code}.png`)" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer">
+                                            Download PNG
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="bg-white p-3 rounded-xl border border-slate-200 flex items-center gap-3">
+                                    <div id="detail-qr-corp" class="w-28 h-28 flex items-center justify-center shrink-0"></div>
+                                    <div class="min-w-0 flex-1 space-y-2">
+                                        <div class="text-xs font-bold text-emerald-700 uppercase">QR Corporate</div>
+                                        <p class="text-[11px] text-slate-500 break-all" x-text="`${window.location.origin}/presensi-corporate/qr/${detailEvent.qr_code}`"></p>
+                                        <button type="button" @click="downloadDetailQr('detail-qr-corp', `qr-corporate-${detailEvent.qr_code}.png`)" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer">
+                                            Download PNG
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </template>
+
                     <!-- Grid Info Waktu & Lokasi -->
                     <div>
                         <h4 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">Waktu & Lokasi Pelaksanaan</h4>
@@ -458,4 +528,5 @@
         </div>
     </div>
 </div>
+<script src="{{ asset('js/qrcode.min.js') }}"></script>
 </x-app-layout>

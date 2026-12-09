@@ -310,7 +310,7 @@
                 </div>
                 <div>
                     <h4 class="text-sm font-bold text-amber-900 font-display">Langkah 2: Selesaikan Pembayaran PMB</h4>
-                    <p class="text-xs text-amber-700 mt-0.5">Selesaikan pembayaran secara resmi via Midtrans Snap (Virtual Account bank resmi / Transfer).</p>
+                    <p class="text-xs text-amber-700 mt-0.5">Selesaikan pembayaran secara resmi melalui Pembayaran Online (Virtual Account / QRIS), Transfer Bank, atau Kasir Kampus.</p>
                 </div>
             </div>
             <a href="{{ route('pmb.akun.bayar') }}"

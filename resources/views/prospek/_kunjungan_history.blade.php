@@ -152,6 +152,10 @@
                         </div>
                     </div>
 
+                    <template x-if="visit.continuation_note">
+                        <div class="px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] font-medium text-amber-800" x-text="visit.continuation_note"></div>
+                    </template>
+
                     <div class="bg-white p-2.5 rounded-lg border border-slate-100 text-slate-700">
                         <span class="block text-[10px] font-bold text-slate-400 uppercase mb-0.5">Hasil Kunjungan</span>
                         <span x-text="visit.hasil"></span>

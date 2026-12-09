@@ -7,6 +7,7 @@ use App\Models\Prospek;
 use App\Models\ProspekTimeline;
 use App\Models\Sekolah;
 use App\Models\Perusahaan;
+use App\Services\EventAttendanceService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use App\Support\WhatsAppHelper;
@@ -42,7 +43,19 @@ class PresensiController extends Controller
             'prodi_id' => ['required','string','exclude_if:prodi_id,lainnya','exists:prodis,id'],
             'prodi_lainnya'     => 'nullable|required_if:prodi_id,lainnya|string|max:255',
             'kelas'             => 'required|in:Reguler,Karyawan',
+            'event_qr'          => 'nullable|string|max:120',
+            'qr_code'           => 'nullable|string|max:120',
+            'email'             => 'nullable|email|max:255',
         ]);
+
+        $qrToken = trim((string) ($validated['event_qr'] ?? $validated['qr_code'] ?? ''));
+        $event = null;
+        if ($qrToken !== '') {
+            $event = app(EventAttendanceService::class)->resolveEventByQrToken($qrToken);
+            if (!$event) {
+                return response()->json(['message' => 'Kode QR Event tidak valid atau tidak ditemukan.'], 422);
+            }
+        }
 
         if ($validated['jenis_instansi'] === 'Sekolah' && empty($validated['sekolah_id']) && empty($validated['sekolah_manual'])) {
             return response()->json(['message' => 'Nama sekolah wajib dipilih atau diisi manual jika belum terdaftar.'], 422);
@@ -112,9 +125,10 @@ class PresensiController extends Controller
                 'prodi_id'      => $validated['prodi_id'] === 'lainnya' ? $existing->prodi_id : ($validated['prodi_id'] ?? $existing->prodi_id),
                 'prodi_lainnya' => $validated['prodi_id'] === 'lainnya' ? ($validated['prodi_lainnya'] ?? $existing->prodi_lainnya) : $existing->prodi_lainnya,
                 'kelas'         => $validated['kelas'] ?? $existing->kelas,
-                'sekolah_id'    => $sekolahId ?: $existing->sekolah_id,
-                'wilayah_id'    => $wilayahId ?: $existing->wilayah_id,
-                'perusahaan_id' => $perusahaanId ?: $existing->perusahaan_id,
+                'sekolah_id'      => $sekolahId ?: $existing->sekolah_id,
+                'wilayah_id'      => $wilayahId ?: $existing->wilayah_id,
+                'perusahaan_id'   => $perusahaanId ?: $existing->perusahaan_id,
+                'source_event_id' => $existing->source_event_id ?: $event?->id,
             ]);
 
             ProspekTimeline::create([
@@ -126,13 +140,29 @@ class PresensiController extends Controller
                 'time'         => now(),
             ]);
 
+            $attendance = null;
+            if ($event) {
+                $attendance = app(EventAttendanceService::class)->checkInByQr($event->qr_code, [
+                    'prospek_id'    => $existing->id,
+                    'nama'          => $validated['nama'],
+                    'email'         => $validated['email'] ?? null,
+                    'no_whatsapp'   => $formattedWa,
+                    'asal_instansi' => $name,
+                    'asal_kelas'    => $validated['asal_kelas'] ?? null,
+                    'prodi_id'      => $validated['prodi_id'] === 'lainnya' ? null : $validated['prodi_id'],
+                    'kelas'         => $validated['kelas'],
+                ], null, 'qr_scan');
+            }
+
             return response()->json([
-                'message' => 'Prospek presensi sekolah berhasil diperbarui',
-                'data'    => $existing,
+                'message'          => 'Prospek presensi sekolah berhasil diperbarui',
+                'data'             => $existing->fresh(),
+                'already_attended' => (bool) ($attendance['already_attended'] ?? false),
+                'participant'      => $attendance['participant'] ?? null,
             ], 200);
         }
 
-        $prospek = DB::transaction(function () use ($validated, $request, $name, $sekolahId, $perusahaanId, $wilayahId, $manualNotes, $formattedWa, $notes) {
+        $prospek = DB::transaction(function () use ($validated, $event, $name, $sekolahId, $perusahaanId, $wilayahId, $formattedWa, $notes) {
             // Create prospect
             $prospek = Prospek::create([
                 'name'             => $name,
@@ -151,6 +181,7 @@ class PresensiController extends Controller
                 'status'           => 'BARU',
                 'stage_number'     => 1,
                 'source'           => Prospek::SOURCE_PRESENSI_SISWA,
+                'source_event_id'  => $event?->id,
                 'notes'            => $notes,
                 'owner_id'         => null,
                 'sales_id'         => null,
@@ -173,9 +204,25 @@ class PresensiController extends Controller
             return $prospek;
         });
 
+        $attendance = null;
+        if ($event) {
+            $attendance = app(EventAttendanceService::class)->checkInByQr($event->qr_code, [
+                'prospek_id'    => $prospek->id,
+                'nama'          => $validated['nama'],
+                'email'         => $validated['email'] ?? null,
+                'no_whatsapp'   => $formattedWa,
+                'asal_instansi' => $name,
+                'asal_kelas'    => $validated['asal_kelas'] ?? null,
+                'prodi_id'      => $validated['prodi_id'] === 'lainnya' ? null : $validated['prodi_id'],
+                'kelas'         => $validated['kelas'],
+            ], null, 'qr_scan');
+        }
+
         return response()->json([
-            'message' => 'Prospek presensi sekolah berhasil dibuat',
-            'data'    => $prospek,
+            'message'          => 'Prospek presensi sekolah berhasil dibuat',
+            'data'             => $prospek,
+            'already_attended' => (bool) ($attendance['already_attended'] ?? false),
+            'participant'      => $attendance['participant'] ?? null,
         ], 201);
     }
 
@@ -203,7 +250,19 @@ class PresensiController extends Controller
             'prodi_id' => ['required','string','exclude_if:prodi_id,lainnya','exists:prodis,id'],
             'prodi_lainnya'     => 'nullable|required_if:prodi_id,lainnya|string|max:255',
             'kelas'             => 'required|in:Reguler,Karyawan',
+            'event_qr'          => 'nullable|string|max:120',
+            'qr_code'           => 'nullable|string|max:120',
+            'email'             => 'nullable|email|max:255',
         ]);
+
+        $qrToken = trim((string) ($validated['event_qr'] ?? $validated['qr_code'] ?? ''));
+        $event = null;
+        if ($qrToken !== '') {
+            $event = app(EventAttendanceService::class)->resolveEventByQrToken($qrToken);
+            if (!$event) {
+                return response()->json(['message' => 'Kode QR Event tidak valid atau tidak ditemukan.'], 422);
+            }
+        }
 
         $name = $validated['nama'];
         $perusahaanId = null;
@@ -304,5 +363,51 @@ class PresensiController extends Controller
             'data'    => $prospek,
         ], 201);
     }
+
+    /**
+     * Dedicated QR Code event attendance scan endpoint.
+     */
+    public function scanQrCheckIn(Request $request)
+    {
+        if ($request->filled('no_whatsapp')) {
+            $request->merge(['no_whatsapp' => WhatsAppHelper::prepareForValidation($request->no_whatsapp)]);
+        }
+
+        $validated = $request->validate([
+            'qr_code'       => 'required|string|max:120',
+            'prospek_id'    => 'nullable|exists:prospeks,id',
+            'nama'          => 'required_without:prospek_id|string|max:255',
+            'email'         => 'nullable|email|max:255',
+            'no_whatsapp'   => ['required_without:prospek_id', 'nullable', 'string', 'max:25', new IndonesianWhatsApp(allowEmpty: true)],
+            'asal_instansi' => 'nullable|string|max:255',
+            'asal_kelas'    => 'nullable|string|max:100',
+            'prodi_id'      => 'nullable|exists:prodis,id',
+            'kelas'         => 'nullable|in:Reguler,Karyawan',
+        ]);
+
+        $result = app(EventAttendanceService::class)->checkInByQr(
+            $validated['qr_code'],
+            $validated,
+            $request->user(),
+            'qr_scan'
+        );
+
+        if (in_array($result['status'] ?? '', ['invalid_qr', 'cancelled_event'], true)) {
+            return response()->json(['message' => $result['message']], 422);
+        }
+
+        return response()->json([
+            'message'          => $result['message'],
+            'already_attended' => (bool) ($result['already_attended'] ?? false),
+            'event'            => [
+                'id'                      => $result['event']->id,
+                'name'                    => $result['event']->name ?: $result['event']->nama,
+                'qr_code'                 => $result['event']->qr_code,
+                'effective_registered_count' => $result['event']->effective_registered_count,
+                'attended_count'          => $result['event']->attended_count,
+            ],
+            'participant'      => $result['participant'],
+            'prospek'          => $result['prospek'],
+        ], ($result['already_attended'] ?? false) ? 200 : 201);
+    }
 }
-?>

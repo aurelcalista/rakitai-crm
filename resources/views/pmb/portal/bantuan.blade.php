@@ -81,7 +81,7 @@
             <div class="p-4 rounded-2xl bg-slate-50 border border-slate-100 space-y-1.5">
                 <h4 class="font-bold text-slate-900 text-sm">Bagaimana cara membayar biaya formulir pendaftaran?</h4>
                 <p class="text-slate-600 leading-relaxed">
-                    Masuk ke menu <strong class="text-slate-800">Pembayaran</strong> pada portal ini, lalu klik tombol <strong class="text-slate-800">Bayar Sekarang</strong>. Anda dapat memilih metode bayar QRIS (GoPay, OVO, ShopeePay, DANA) atau Virtual Account bank BCA, BNI, BRI, Mandiri melalui integrasi Midtrans Snap yang terverifikasi otomatis.
+                    Masuk ke menu <strong class="text-slate-800">Pembayaran</strong> pada portal ini, lalu klik tombol <strong class="text-slate-800">Bayar Sekarang</strong>. Anda dapat memilih Pembayaran Online (QRIS, E-Wallet, atau Virtual Account bank resmi) yang terverifikasi otomatis, Transfer Bank, atau Pembayaran Offline di Kasir Kampus.
                 </p>
             </div>
 

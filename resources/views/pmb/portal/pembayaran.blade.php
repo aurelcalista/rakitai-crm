@@ -48,12 +48,13 @@
 
     $paidItems = $paidItems ?? (\App\Services\MidtransService::resolvePaidItems($prospek ?? null));
     $paymentGate = $paymentGate ?? \App\Services\MidtransService::getSequentialGateState($prospek ?? null, $initialUktPeriod);
+    $waitingItems = $paymentGate['waiting_verification'] ?? \App\Services\MidtransService::resolveWaitingVerificationItems($prospek ?? null);
     $unlocked = $paymentGate['unlocked'] ?? ['pendaftaran' => true, 'perlengkapan' => true, 'dpp' => true, 'uang_gedung' => true, 'ukt' => true];
     $lockReasons = $paymentGate['lock_reasons'] ?? [];
 
     $initialItems = $initialItems ?? ($transaksi ? \App\Services\MidtransService::resolveInitialItems($transaksi) : ['pendaftaran' => false, 'perlengkapan' => false, 'dpp' => false, 'uang_gedung' => false, 'ukt' => false]);
     foreach (['pendaftaran', 'perlengkapan', 'dpp', 'uang_gedung', 'ukt'] as $_k) {
-        if (!empty($paidItems[$_k])) {
+        if (!empty($paidItems[$_k]) || !empty($waitingItems[$_k])) {
             $initialItems[$_k] = false;
         }
     }
@@ -64,25 +65,28 @@
     if (empty($initialItems['ukt']))          $initialItems['ukt'] = false;
     // Pastikan dependensi berurutan (Pendaftaran -> Perlengkapan -> DPP -> Uang Gedung -> UKT) terpenuhi untuk initialItems
     // Komponen yang Rp 0 / gratis otomatis dianggap terpenuhi dan langsung meneruskan akses ke komponen berikutnya
-    $pendaftaranSatisfied = !empty($paidItems['pendaftaran']) || $pricePendaftaran <= 0 || !empty($initialItems['pendaftaran']);
+    $pendaftaranSatisfied = !empty($paidItems['pendaftaran']) || !empty($waitingItems['pendaftaran']) || $pricePendaftaran <= 0 || !empty($initialItems['pendaftaran']);
     if (!$pendaftaranSatisfied) {
         $initialItems['perlengkapan'] = false;
     }
-    $perlengkapanSatisfied = $pendaftaranSatisfied && (!empty($paidItems['perlengkapan']) || $pricePerlengkapan <= 0 || !empty($initialItems['perlengkapan']));
+    $perlengkapanSatisfied = $pendaftaranSatisfied && (!empty($paidItems['perlengkapan']) || !empty($waitingItems['perlengkapan']) || $pricePerlengkapan <= 0 || !empty($initialItems['perlengkapan']));
     if (!$perlengkapanSatisfied) {
         $initialItems['dpp'] = false;
     }
-    $dppSatisfied = $perlengkapanSatisfied && (!empty($paidItems['dpp']) || $dppBeforeDiscount <= 0 || !empty($initialItems['dpp']));
+    $dppSatisfied = $perlengkapanSatisfied && (!empty($paidItems['dpp']) || !empty($waitingItems['dpp']) || $dppBeforeDiscount <= 0 || !empty($initialItems['dpp']));
     if (!$dppSatisfied) {
         $initialItems['uang_gedung'] = false;
     }
-    $uangGedungSatisfied = $dppSatisfied && (!empty($paidItems['uang_gedung']) || $priceUangGedung <= 0 || !empty($initialItems['uang_gedung']));
+    $uangGedungSatisfied = $dppSatisfied && (!empty($paidItems['uang_gedung']) || !empty($waitingItems['uang_gedung']) || $priceUangGedung <= 0 || !empty($initialItems['uang_gedung']));
     if (!$uangGedungSatisfied) {
         $initialItems['ukt'] = false;
     }
 
     $initialTotal = $initialTotal ?? 0;
     $activeCategory = \App\Models\Transaksi::KATEGORI_PENDAFTARAN;
+    $isOnlineMethodActive = $isOnlineMethodActive ?? \App\Models\PaymentMethod::isMethodActive(\App\Models\PaymentMethod::CODE_ONLINE);
+    $offlinePaymentMethods = $offlinePaymentMethods ?? \App\Models\PaymentMethod::active()->manualOrOffline()->get();
+    $defaultPayMethod = $isOnlineMethodActive ? 'online' : ($offlinePaymentMethods->first()?->code ?? '');
 @endphp
 
 @section('content')
@@ -99,7 +103,9 @@
          activeCategory: '{{ $activeCategory }}',
          loading: false,
          pollingInterval: null,
-         selectedMethod: 'online',
+         selectedMethod: '{{ $defaultPayMethod }}',
+         selectedOfflineCode: '{{ $offlinePaymentMethods->first()?->code ?? '' }}',
+         offlineBankId: '{{ $bankAccounts->first()?->id ?? '' }}',
          snapEmbedModalOpen: false,
          manualModalOpen: false,
          detailPendingModalOpen: false,
@@ -125,6 +131,13 @@
              uang_gedung: {{ !empty($paidItems['uang_gedung']) ? 'true' : 'false' }},
              ukt: {{ !empty($paidItems['ukt']) ? 'true' : 'false' }}
          },
+         waitingItems: {
+             pendaftaran: {{ !empty($waitingItems['pendaftaran']) ? 'true' : 'false' }},
+             perlengkapan: {{ !empty($waitingItems['perlengkapan']) ? 'true' : 'false' }},
+             dpp: {{ !empty($waitingItems['dpp']) ? 'true' : 'false' }},
+             uang_gedung: {{ !empty($waitingItems['uang_gedung']) ? 'true' : 'false' }},
+             ukt: {{ !empty($waitingItems['ukt']) ? 'true' : 'false' }}
+         },
          unlocked: {
              pendaftaran: {{ !empty($unlocked['pendaftaran']) ? 'true' : 'false' }},
              perlengkapan: {{ !empty($unlocked['perlengkapan']) ? 'true' : 'false' }},
@@ -133,38 +146,38 @@
              ukt: {{ !empty($unlocked['ukt']) ? 'true' : 'false' }}
          },
                    items: {
-              pendaftaran: {{ (!empty($paidItems['pendaftaran'])) ? 'false' : (!empty($initialItems['pendaftaran']) ? 'true' : 'false') }},
-              perlengkapan: {{ (!empty($paidItems['perlengkapan'])) ? 'false' : ((!empty($initialItems['perlengkapan']) && $pendaftaranSatisfied) ? 'true' : 'false') }},
-              dpp: {{ (!empty($paidItems['dpp'])) ? 'false' : ((!empty($initialItems['dpp']) && $perlengkapanSatisfied) ? 'true' : 'false') }},
-              uang_gedung: {{ (!empty($paidItems['uang_gedung'])) ? 'false' : ((!empty($initialItems['uang_gedung']) && $dppSatisfied) ? 'true' : 'false') }},
-              ukt: {{ (!empty($paidItems['ukt'])) ? 'false' : ((!empty($initialItems['ukt']) && $uangGedungSatisfied) ? 'true' : 'false') }}
+              pendaftaran: {{ (!empty($paidItems['pendaftaran']) || !empty($waitingItems['pendaftaran'])) ? 'false' : (!empty($initialItems['pendaftaran']) ? 'true' : 'false') }},
+              perlengkapan: {{ (!empty($paidItems['perlengkapan']) || !empty($waitingItems['perlengkapan'])) ? 'false' : ((!empty($initialItems['perlengkapan']) && $pendaftaranSatisfied) ? 'true' : 'false') }},
+              dpp: {{ (!empty($paidItems['dpp']) || !empty($waitingItems['dpp'])) ? 'false' : ((!empty($initialItems['dpp']) && $perlengkapanSatisfied) ? 'true' : 'false') }},
+              uang_gedung: {{ (!empty($paidItems['uang_gedung']) || !empty($waitingItems['uang_gedung'])) ? 'false' : ((!empty($initialItems['uang_gedung']) && $dppSatisfied) ? 'true' : 'false') }},
+              ukt: {{ (!empty($paidItems['ukt']) || !empty($waitingItems['ukt'])) ? 'false' : ((!empty($initialItems['ukt']) && $uangGedungSatisfied) ? 'true' : 'false') }}
           },
           get isPendaftaranSatisfied() {
-              return Boolean(this.paidItems.pendaftaran || this.prices.pendaftaran <= 0 || this.items.pendaftaran);
+              return Boolean(this.paidItems.pendaftaran || this.waitingItems.pendaftaran || this.prices.pendaftaran <= 0 || this.items.pendaftaran);
           },
           get isPerlengkapanSatisfied() {
-              return Boolean(this.isPendaftaranSatisfied && (this.paidItems.perlengkapan || this.prices.perlengkapan <= 0 || this.items.perlengkapan));
+              return Boolean(this.isPendaftaranSatisfied && (this.paidItems.perlengkapan || this.waitingItems.perlengkapan || this.prices.perlengkapan <= 0 || this.items.perlengkapan));
           },
           get isDppSatisfied() {
-              return Boolean(this.isPerlengkapanSatisfied && (this.paidItems.dpp || this.dppBeforeDiscount <= 0 || this.items.dpp));
+              return Boolean(this.isPerlengkapanSatisfied && (this.paidItems.dpp || this.waitingItems.dpp || this.dppBeforeDiscount <= 0 || this.items.dpp));
           },
           get isUangGedungSatisfied() {
-              return Boolean(this.isDppSatisfied && (this.paidItems.uang_gedung || this.prices.uang_gedung <= 0 || this.items.uang_gedung));
+              return Boolean(this.isDppSatisfied && (this.paidItems.uang_gedung || this.waitingItems.uang_gedung || this.prices.uang_gedung <= 0 || this.items.uang_gedung));
           },
           isPerlengkapanDisabled() {
-              if (this.paidItems.perlengkapan) return true;
+              if (this.paidItems.perlengkapan || this.waitingItems.perlengkapan) return true;
               return !this.isPendaftaranSatisfied;
           },
           isDppDisabled() {
-              if (this.paidItems.dpp) return true;
+              if (this.paidItems.dpp || this.waitingItems.dpp) return true;
               return !this.isPerlengkapanSatisfied;
           },
           isUangGedungDisabled() {
-              if (this.paidItems.uang_gedung) return true;
+              if (this.paidItems.uang_gedung || this.waitingItems.uang_gedung) return true;
               return !this.isDppSatisfied;
           },
           isUktDisabled() {
-              if (this.paidItems.ukt) return true;
+              if (this.paidItems.ukt || this.waitingItems.ukt) return true;
               return !this.isUangGedungSatisfied;
           },
          prices: {
@@ -193,11 +206,11 @@
          },
          get subtotal() {
              let sum = 0;
-             if (this.items.pendaftaran && !this.paidItems.pendaftaran && this.prices.pendaftaran > 0) sum += this.prices.pendaftaran;
-             if (this.items.perlengkapan && !this.paidItems.perlengkapan && this.prices.perlengkapan > 0) sum += this.prices.perlengkapan;
-             if (this.items.dpp && !this.paidItems.dpp && this.prices.dpp > 0) sum += this.prices.dpp;
-             if (this.items.uang_gedung && !this.paidItems.uang_gedung && this.prices.uang_gedung > 0) sum += this.prices.uang_gedung;
-             if (this.items.ukt && !this.paidItems.ukt && this.prices.ukt > 0) sum += this.prices.ukt;
+             if (this.items.pendaftaran && !this.paidItems.pendaftaran && !this.waitingItems.pendaftaran && this.prices.pendaftaran > 0) sum += this.prices.pendaftaran;
+             if (this.items.perlengkapan && !this.paidItems.perlengkapan && !this.waitingItems.perlengkapan && this.prices.perlengkapan > 0) sum += this.prices.perlengkapan;
+             if (this.items.dpp && !this.paidItems.dpp && !this.waitingItems.dpp && this.prices.dpp > 0) sum += this.prices.dpp;
+             if (this.items.uang_gedung && !this.paidItems.uang_gedung && !this.waitingItems.uang_gedung && this.prices.uang_gedung > 0) sum += this.prices.uang_gedung;
+             if (this.items.ukt && !this.paidItems.ukt && !this.waitingItems.ukt && this.prices.ukt > 0) sum += this.prices.ukt;
              return sum;
          },
          get voucherDiscount() {
@@ -693,8 +706,8 @@
 
             <!-- 1. Biaya Pendaftaran -->
             <label class="flex items-center justify-between p-3 rounded-2xl border transition select-none"
-                   :class="paidItems.pendaftaran ? 'bg-slate-50/80 border-slate-200 cursor-not-allowed opacity-85' : 'border-slate-100 hover:bg-slate-50 cursor-pointer'"
-                   @click="if (paidItems.pendaftaran) { $event.preventDefault(); return false; }">
+                   :class="(paidItems.pendaftaran || waitingItems.pendaftaran) ? 'bg-slate-50/80 border-slate-200 cursor-not-allowed opacity-85' : 'border-slate-100 hover:bg-slate-50 cursor-pointer'"
+                   @click="if (paidItems.pendaftaran || waitingItems.pendaftaran) { $event.preventDefault(); return false; }">
                 <div class="flex items-center gap-3">
                     <input type="checkbox"
                            id="check-pendaftaran"
@@ -702,9 +715,9 @@
                            data-price="{{ $pricePendaftaran }}"
                            x-model="items.pendaftaran"
                            @change="onItemChange()"
-                           :disabled="paidItems.pendaftaran"
-                           {{ (!empty($paidItems['pendaftaran'])) ? 'disabled' : '' }}
-                           {{ (!empty($initialItems['pendaftaran']) && empty($paidItems['pendaftaran'])) ? 'checked' : '' }}
+                           :disabled="paidItems.pendaftaran || waitingItems.pendaftaran"
+                           {{ (!empty($paidItems['pendaftaran']) || !empty($waitingItems['pendaftaran'])) ? 'disabled' : '' }}
+                           {{ (!empty($initialItems['pendaftaran']) && empty($paidItems['pendaftaran']) && empty($waitingItems['pendaftaran'])) ? 'checked' : '' }}
                            class="fee-checkbox w-4 h-4 rounded border-slate-300 text-[#0b3d82] focus:ring-[#0b3d82] disabled:cursor-not-allowed disabled:checked:bg-[#0b3d82] disabled:checked:border-[#0b3d82] disabled:checked:text-[#0b3d82]">
                     <div>
                         <div class="flex items-center gap-2 flex-wrap">
@@ -718,6 +731,11 @@
                                     <span class="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
                                         <svg class="w-3 h-3 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
                                         Sudah Dibayar (Lunas)
+                                    </span>
+                                </template>
+                                <template x-if="!paidItems.pendaftaran && waitingItems.pendaftaran">
+                                    <span class="inline-flex items-center gap-1 text-[10px] font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200">
+                                        Sedang Menunggu Verifikasi CS/HM
                                     </span>
                                 </template>
                             @endif
@@ -764,6 +782,11 @@
                                     <span class="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
                                         <svg class="w-3 h-3 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
                                         Sudah Dibayar (Lunas)
+                                    </span>
+                                </template>
+                                <template x-if="!paidItems.perlengkapan && waitingItems.perlengkapan">
+                                    <span class="inline-flex items-center gap-1 text-[10px] font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200">
+                                        Sedang Menunggu Verifikasi CS/HM
                                     </span>
                                 </template>
                             @endif
@@ -816,6 +839,10 @@
                                     <svg class="w-3 h-3 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
                                     Sudah Dibayar (Lunas)
                                 </span>
+                            @elseif(!empty($waitingItems['dpp']))
+                                <span class="inline-flex items-center gap-1 text-[10px] font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200">
+                                    Sedang Menunggu Verifikasi CS/HM
+                                </span>
                             @endif
                         </div>
                         <span class="text-[11px] text-slate-400">
@@ -861,6 +888,10 @@
                                 <span class="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
                                     <svg class="w-3 h-3 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
                                     Sudah Dibayar (Lunas)
+                                </span>
+                            @elseif(!empty($waitingItems['uang_gedung']))
+                                <span class="inline-flex items-center gap-1 text-[10px] font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200">
+                                    Sedang Menunggu Verifikasi CS/HM
                                 </span>
                             @endif
                         </div>
@@ -911,6 +942,10 @@
                                     <span class="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
                                         <svg class="w-3 h-3 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
                                         Sudah Dibayar (Lunas)
+                                    </span>
+                                @elseif(!empty($waitingItems['ukt']))
+                                    <span class="inline-flex items-center gap-1 text-[10px] font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200">
+                                        Sedang Menunggu Verifikasi CS/HM
                                     </span>
                                 @endif
                             </div>
@@ -1136,8 +1171,15 @@
                 Pilih Metode Pembayaran
             </h3>
 
+            @if(!$isOnlineMethodActive && $offlinePaymentMethods->isEmpty())
+                <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
+                    Saat ini seluruh metode pembayaran sedang dinonaktifkan sementara oleh Admin PMB. Silakan hubungi Sekretariat PMB UCIC untuk bantuan lebih lanjut.
+                </div>
+            @endif
+
             <div class="space-y-3">
-                <!-- Option 1: Bayar Online (Midtrans Snap) -->
+                @if($isOnlineMethodActive)
+                <!-- Option 1: Pembayaran Online -->
                 <label class="block p-4 sm:p-5 rounded-2xl border transition cursor-pointer"
                        :class="selectedMethod === 'online' ? 'border-[#0b3d82] bg-blue-50/20 ring-1 ring-[#0b3d82]' : 'border-slate-200 hover:border-slate-300 bg-white'">
                     <div class="flex items-start gap-3.5">
@@ -1149,7 +1191,7 @@
                         <div class="space-y-1 w-full">
                             <div class="flex items-center justify-between">
                                 <span class="text-sm font-bold text-slate-900 block font-display">
-                                    Bayar Online Otomatis (Midtrans Snap)
+                                    Pembayaran Online (Otomatis)
                                 </span>
                                 <span class="text-[10px] font-semibold px-2 py-0.5 rounded bg-blue-50 text-[#0b3d82] border border-blue-200">
                                     Verifikasi Otomatis
@@ -1169,7 +1211,7 @@
                             <div class="pt-2 flex flex-wrap items-center gap-1.5">
                                 <span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#0b3d82] text-white shadow-2xs flex items-center gap-1">
                                     <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-                                    Midtrans Snap
+                                    Pembayaran Online
                                 </span>
 
                                 @forelse($bankAccounts as $bank)
@@ -1189,9 +1231,95 @@
                         </div>
                     </div>
                 </label>
+                @endif
 
-                <!-- Option 2: Transfer Manual Rekening Kampus (Dynamic dari Database) -->
-                <label class="block p-4 sm:p-5 rounded-2xl border transition cursor-pointer"
+                @foreach($offlinePaymentMethods as $offMethod)
+                <div class="p-4 sm:p-5 rounded-2xl border transition"
+                     :class="selectedMethod === '{{ $offMethod->code }}' ? 'border-[#0b3d82] bg-blue-50/20 ring-1 ring-[#0b3d82]' : 'border-slate-200 hover:border-slate-300 bg-white'">
+                    <label class="flex items-start gap-3.5 cursor-pointer">
+                        <input type="radio"
+                               name="payment_method"
+                               value="{{ $offMethod->code }}"
+                               x-model="selectedMethod"
+                               @change="selectedOfflineCode = '{{ $offMethod->code }}'"
+                               class="w-4 h-4 mt-0.5 text-[#0b3d82] focus:ring-[#0b3d82] border-slate-300 cursor-pointer">
+                        <div class="space-y-1 w-full">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-sm font-bold text-slate-900 block font-display">{{ $offMethod->name }}</span>
+                                <span class="text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 shrink-0">Verifikasi CS / HM</span>
+                            </div>
+                            <p class="text-xs text-slate-500 leading-relaxed">{{ $offMethod->description ?: 'Lakukan pembayaran lalu ajukan verifikasi untuk diproses oleh tim CS / HM.' }}</p>
+                            @if($offMethod->institution_name)
+                                <p class="text-[11px] text-slate-600 font-medium">Penerima: <strong>{{ $offMethod->institution_name }}</strong></p>
+                            @endif
+                        </div>
+                    </label>
+                    <div x-show="selectedMethod === '{{ $offMethod->code }}'" x-cloak class="mt-4 pt-4 border-t border-slate-200/80 space-y-4">
+                        @if($offMethod->instructions)
+                            <div class="p-3 rounded-xl bg-blue-50/70 border border-blue-200 text-xs text-[#0b3d82]"><strong>Petunjuk:</strong> {{ $offMethod->instructions }}</div>
+                        @endif
+                        @if($offMethod->code === \App\Models\PaymentMethod::CODE_BANK_TRANSFER)
+                            <div class="space-y-2">
+                                <div class="flex items-center justify-between">
+                                    <p class="text-xs font-bold text-slate-800">Pilih Rekening Bank Tujuan (Aktif):</p>
+                                    <span class="text-[10px] text-slate-500">{{ $bankAccounts->count() }} Rekening Aktif</span>
+                                </div>
+                                @forelse($bankAccounts as $bank)
+                                    <div class="bg-white p-3.5 rounded-2xl border transition text-xs space-y-2" :class="String(offlineBankId) === '{{ $bank->id }}' ? 'border-[#0b3d82] ring-1 ring-[#0b3d82]' : 'border-slate-200'">
+                                        <div class="flex items-center justify-between gap-2">
+                                            <label class="flex items-center gap-2.5 cursor-pointer">
+                                                <input type="radio" name="bank_choice" value="{{ $bank->id }}" x-model="offlineBankId" class="text-[#0b3d82]">
+                                                <div>
+                                                    <span class="font-extrabold text-slate-900 block text-xs">{{ $bank->bank_name }}</span>
+                                                    <span class="text-slate-500 text-[11px]">A/N: <strong class="text-slate-800">{{ $bank->account_name }}</strong></span>
+                                                </div>
+                                            </label>
+                                            <button type="button" @click="copyText('{{ $bank->account_number }}', 'opt2_{{ $bank->id }}')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer">
+                                                <span x-text="copiedId === 'opt2_{{ $bank->id }}' ? 'Tersalin!' : '{{ $bank->account_number }} (Salin)'"></span>
+                                            </button>
+                                        </div>
+                                    </div>
+                                @empty
+                                    <div class="p-3 bg-amber-50 rounded-xl border border-amber-200 text-xs text-amber-800">Belum ada rekening bank aktif.</div>
+                                @endforelse
+                            </div>
+                        @endif
+                        @php
+                            $methodRequiresProof = (bool) $offMethod->requires_proof || $offMethod->code === \App\Models\PaymentMethod::CODE_BANK_TRANSFER;
+                        @endphp
+                        <form action="{{ route('pmb.akun.pembayaran.offline') }}" method="POST" @if($methodRequiresProof) enctype="multipart/form-data" @endif class="bg-white p-4 rounded-2xl border border-slate-200 space-y-3 text-xs">
+                            @csrf
+                            <input type="hidden" name="payment_method_code" value="{{ $offMethod->code }}">
+                            <input type="hidden" name="bank_account_id" :value="offlineBankId">
+                            <input type="hidden" name="ukt_period" :value="selectedUktPeriod">
+                            <template x-for="k in ['pendaftaran','perlengkapan','dpp','uang_gedung','ukt'].filter(key => items[key] && !paidItems[key])" :key="k">
+                                <input type="hidden" name="items[]" :value="k">
+                            </template>
+                            @if($methodRequiresProof)
+                                <div class="font-bold text-slate-900">Unggah Bukti Transfer ({{ $offMethod->name }})</div>
+                                <div>
+                                    <label class="block text-[11px] font-semibold text-slate-600 mb-1">File Bukti Transfer (JPG, PNG, PDF maks 5MB) <span class="text-rose-500">*</span></label>
+                                    <input type="file" name="bukti_pembayaran" accept=".jpg,.jpeg,.png,.pdf" required class="w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-blue-50 file:text-[#0b3d82] file:font-semibold">
+                                </div>
+                            @else
+                                <div class="font-bold text-slate-900">Ajukan Verifikasi Pembayaran ({{ $offMethod->name }})</div>
+                                <p class="text-[11px] text-slate-500">Pembayaran offline di kasir tidak perlu mengunggah file bukti bayar. Setelah Anda mengajukan, tim CS / HM akan memverifikasi pembayaran melalui sistem dan mengirimkan bukti pembayaran resmi ke email Anda.</p>
+                            @endif
+                            <div>
+                                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Catatan Pembayaran (Opsional)</label>
+                                <input type="text" name="catatan_pembayar" placeholder="Contoh: Transfer dari rekening a.n Budi / Bayar tunai di kasir..." class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50">
+                            </div>
+                            <button type="submit" :disabled="!hasPayableSelection" class="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-bold text-xs shadow-xs transition cursor-pointer">
+                                {{ $methodRequiresProof ? 'Kirim Bukti Pembayaran' : 'Ajukan Verifikasi Pembayaran' }} (<span x-text="formatRupiah(total)"></span>)
+                            </button>
+                        </form>
+                    </div>
+                </div>
+                @endforeach
+
+                @if(false)
+                <!-- Legacy placeholder disabled -->
+                <label class="hidden"
                        :class="selectedMethod === 'transfer_manual' ? 'border-[#0b3d82] bg-blue-50/20 ring-1 ring-[#0b3d82]' : 'border-slate-200 hover:border-slate-300 bg-white'">
                     <div class="flex items-start gap-3.5">
                         <input type="radio"
@@ -1271,6 +1399,7 @@
                         </div>
                     </div>
                 </label>
+                @endif
             </div>
         </div>
 
@@ -1306,7 +1435,7 @@
                 </button>
             </template>
 
-            <template x-if="!allItemsPaid">
+            <template x-if="!allItemsPaid && selectedMethod === 'online'">
                 <button type="button"
                         id="btn-lanjut-bayar"
                         @click="handleAction()"
@@ -1317,8 +1446,8 @@
                         <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                         <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
                     </svg>
-                    <span id="btn-lanjut-bayar-text" x-text="loading ? 'Menghubungkan Midtrans...' : (!hasPayableSelection ? 'Pilih minimal 1 komponen biaya' : (canZeroVoucherCheckout && total === 0 ? 'Konfirmasi Pembayaran (Voucher 100%)' : ('Lanjutkan Pembayaran - ' + formatRupiah(total))))">
-                        Lanjutkan Pembayaran - Rp {{ number_format($initialTotal, 0, ',', '.') }}
+                    <span id="btn-lanjut-bayar-text" x-text="loading ? 'Memproses Pembayaran...' : (!hasPayableSelection ? 'Pilih minimal 1 komponen biaya' : (canZeroVoucherCheckout && total === 0 ? 'Konfirmasi Pembayaran (Voucher 100%)' : ('Lanjutkan Pembayaran Online - ' + formatRupiah(total))))">
+                        Lanjutkan Pembayaran Online - Rp {{ number_format($initialTotal, 0, ',', '.') }}
                     </span>
                 </button>
             </template>
@@ -1342,7 +1471,7 @@
                     <svg class="w-4 h-4 text-blue-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
                     </svg>
-                    <span>Terhubung Resmi dengan Gerbang Pembayaran Midtrans Snap</span>
+                    <span>Terhubung Resmi dengan Sistem Pembayaran Online PMB UCIC</span>
                 </span>
             </div>
         </div>
@@ -1377,12 +1506,12 @@
                 @foreach($riwayatTransaksi as $tx)
                     <div class="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
                         <div class="space-y-1">
-                            <div class="flex items-center gap-2">
+                            <div class="flex items-center gap-2 flex-wrap">
                                 <span class="font-bold text-slate-900 text-sm block font-display">
-                                    {{ $tx->detail_pembayaran ?: ($tx->kategori ?: 'Biaya PMB') }}
+                                    {{ $tx->display_title }}
                                 </span>
                                 <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-[#0b3d82]">
-                                    {{ $tx->kategori ?? 'Pendaftaran' }}
+                                    {{ $tx->display_badge_label }}
                                 </span>
                             </div>
                             <div class="flex flex-wrap items-center gap-2 text-slate-500 text-[11px]">
@@ -1404,7 +1533,12 @@
                                         <svg class="w-3 h-3 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/>
                                         </svg>
-                                        <span>Lunas (Verified)</span>
+                                        <span>Lunas (Terverifikasi)</span>
+                                    </span>
+                                @elseif($tx->payment_status === \App\Models\Transaksi::STATUS_WAITING_VERIFICATION)
+                                    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse"></span>
+                                        <span>Menunggu Verifikasi</span>
                                     </span>
                                 @elseif($tx->payment_status === \App\Models\Transaksi::STATUS_REJECTED)
                                     <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800">
@@ -1417,6 +1551,26 @@
                                     </span>
                                 @endif
                             </div>
+
+                            @if($tx->payment_proof_path)
+                                <div class="mt-1.5">
+                                    <a href="{{ route('pmb.pembayaran.proof', $tx->id) }}" target="_blank" class="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:underline">
+                                        Lihat Bukti Pembayaran
+                                    </a>
+                                </div>
+                            @endif
+
+                            @if($tx->snapshot_bank_name || $tx->snapshot_account_number)
+                                <div class="mt-1 text-[10px] text-slate-500">
+                                    Tujuan: {{ $tx->snapshot_bank_name }} ({{ $tx->snapshot_account_number }})
+                                </div>
+                            @endif
+
+                            @if($tx->payment_status === \App\Models\Transaksi::STATUS_REJECTED && $tx->rejection_reason)
+                                <div class="mt-1 text-[10px] text-rose-600 font-medium">
+                                    Alasan: {{ $tx->rejection_reason }}
+                                </div>
+                            @endif
 
                             @if($tx->payment_status !== \App\Models\Transaksi::STATUS_VERIFIED && $tx->payment_status !== \App\Models\Transaksi::STATUS_REJECTED)
                                 <div class="mt-2.5 flex flex-wrap sm:justify-end items-center gap-1.5">
@@ -1623,11 +1777,11 @@
                 </div>
             </div>
 
-            <!-- Action Buka Form Midtrans Snap (Jika ada token) -->
+            <!-- Action Buka Form Pembayaran Online (Jika ada token) -->
             <template x-if="selectedPending.snapToken">
                 <div class="p-3.5 bg-blue-50/70 rounded-2xl border border-blue-200 flex items-center justify-between gap-3">
                     <div class="text-xs">
-                        <span class="font-bold text-slate-900 block">Bayar Otomatis (Midtrans Snap)</span>
+                        <span class="font-bold text-slate-900 block">Pembayaran Online Otomatis</span>
                         <span class="text-[11px] text-slate-500">Buka kembali popup pembayaran resmi UCIC</span>
                     </div>
                     <button type="button"

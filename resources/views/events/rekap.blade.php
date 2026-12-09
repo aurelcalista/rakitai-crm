@@ -65,7 +65,7 @@
         </div>
 
         <!-- Summary Cards -->
-        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="grid grid-cols-2 lg:grid-cols-5 gap-4">
             <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs">
                 <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Total Kegiatan</div>
                 <div class="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1">{{ number_format($summary['total_kegiatan']) }}</div>
@@ -77,14 +77,24 @@
                 <div class="text-xs text-slate-500 mt-1">{{ number_format($summary['kegiatan_terjadwal']) }} terjadwal / berjalan</div>
             </div>
             <div class="bg-white p-4 sm:p-5 rounded-2xl border border-blue-200/80 shadow-xs">
-                <div class="text-[11px] font-bold text-blue-600 uppercase tracking-wider">Total Peserta</div>
+                <div class="text-[11px] font-bold text-blue-600 uppercase tracking-wider">Peserta Terdaftar</div>
                 <div class="text-2xl sm:text-3xl font-extrabold text-blue-700 mt-1">{{ number_format($summary['total_peserta']) }}</div>
-                <div class="text-xs text-slate-500 mt-1">Akumulasi peserta kegiatan</div>
+                <div class="text-xs text-slate-500 mt-1">Tidak hadir: {{ number_format($summary['total_tidak_hadir'] ?? 0) }}</div>
+            </div>
+            <div class="bg-white p-4 sm:p-5 rounded-2xl border border-teal-200/80 shadow-xs">
+                <div class="text-[11px] font-bold text-teal-600 uppercase tracking-wider">Hadir (Scan QR)</div>
+                <div class="text-2xl sm:text-3xl font-extrabold text-teal-700 mt-1">{{ number_format($summary['total_hadir'] ?? 0) }}</div>
+                @php
+                    $avgRateSummary = ($summary['total_peserta'] ?? 0) > 0
+                        ? round((($summary['total_hadir'] ?? 0) / $summary['total_peserta']) * 100, 1)
+                        : 0;
+                @endphp
+                <div class="text-xs text-slate-500 mt-1">Kehadiran {{ number_format($avgRateSummary, 1) }}%</div>
             </div>
             <div class="bg-white p-4 sm:p-5 rounded-2xl border border-indigo-200/80 shadow-xs">
-                <div class="text-[11px] font-bold text-indigo-600 uppercase tracking-wider">Calon Mahasiswa Diperoleh</div>
+                <div class="text-[11px] font-bold text-indigo-600 uppercase tracking-wider">Calon Mahasiswa</div>
                 <div class="text-2xl sm:text-3xl font-extrabold text-indigo-700 mt-1">{{ number_format($summary['total_calon_mahasiswa']) }}</div>
-                <div class="text-xs text-slate-500 mt-1">Potensi / prospek terjaring</div>
+                <div class="text-xs text-slate-500 mt-1">Prospek terjaring</div>
             </div>
         </div>
 
@@ -147,7 +157,8 @@
                             <th class="px-4 py-3.5">Kegiatan &amp; Jenis</th>
                             <th class="px-4 py-3.5">Tanggal &amp; Lokasi</th>
                             <th class="px-4 py-3.5">Penanggung Jawab / Tim</th>
-                            <th class="px-4 py-3.5 text-center">Peserta</th>
+                            <th class="px-4 py-3.5 text-center">Terdaftar</th>
+                            <th class="px-4 py-3.5 text-center">Hadir (QR)</th>
                             <th class="px-4 py-3.5 text-center">Calon Maba</th>
                             <th class="px-4 py-3.5">Hasil &amp; Capaian</th>
                             <th class="px-4 py-3.5">Status</th>
@@ -176,8 +187,15 @@
                                     <div class="font-semibold text-slate-800">{{ $event->penanggung_jawab_label }}</div>
                                     <div class="text-[11px] text-slate-500 line-clamp-2">{{ $event->tim_pelaksana_label }}</div>
                                 </td>
-                                <td class="px-4 py-3.5 text-center font-bold text-blue-700">{{ number_format($event->jumlah_peserta ?? 0) }}</td>
-                                <td class="px-4 py-3.5 text-center font-bold text-indigo-700">{{ number_format($event->jumlah_calon_mahasiswa ?? 0) }}</td>
+                                <td class="px-4 py-3.5 text-center">
+                                    <div class="font-bold text-blue-700">{{ number_format($event->effective_registered_count) }}</div>
+                                    <div class="text-[10px] text-slate-400">Tdk hadir: {{ number_format($event->absent_count) }}</div>
+                                </td>
+                                <td class="px-4 py-3.5 text-center">
+                                    <div class="font-bold text-emerald-700">{{ number_format($event->attended_count) }}</div>
+                                    <div class="text-[10px] font-semibold text-emerald-600">{{ number_format($event->attendance_percentage, 1) }}%</div>
+                                </td>
+                                <td class="px-4 py-3.5 text-center font-bold text-indigo-700">{{ number_format($event->effective_calon_mahasiswa_count) }}</td>
                                 <td class="px-4 py-3.5 max-w-[220px]">
                                     <div class="text-xs text-slate-700 line-clamp-2">{{ $event->hasil_capaian ?: '-' }}</div>
                                     @if($event->evaluasi_catatan)
@@ -195,7 +213,10 @@
                                 </td>
                                 <td class="px-4 py-3.5 text-center">
                                     <div class="inline-flex items-center gap-1">
-                                        <button type="button" @click='openDetail(@json($event))' class="p-1.5 text-slate-400 hover:text-emerald-600 transition cursor-pointer" title="Detail Kegiatan">
+                                        <a href="{{ route('events.rekap.show', $event->id) }}" class="p-1.5 text-slate-400 hover:text-indigo-600 transition cursor-pointer" title="Halaman Detail &amp; Peserta QR">
+                                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+                                        </a>
+                                        <button type="button" @click='openDetail(@json($event))' class="p-1.5 text-slate-400 hover:text-emerald-600 transition cursor-pointer" title="Ringkasan Cepat">
                                             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
                                         </button>
                                         @can('update', $event)
@@ -220,7 +241,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="9" class="px-5 py-10 text-center text-slate-400">
+                                <td colspan="10" class="px-5 py-10 text-center text-slate-400">
                                     Belum ada data event/kegiatan sesuai filter yang dipilih.
                                 </td>
                             </tr>
@@ -267,12 +288,21 @@
                             <div class="font-semibold text-slate-800" x-text="detailEvent?.status || '-'"></div>
                         </div>
                         <div>
-                            <div class="text-[11px] font-bold text-slate-400 uppercase">Jumlah Peserta</div>
-                            <div class="font-extrabold text-blue-700" x-text="detailEvent?.jumlah_peserta ?? 0"></div>
+                            <div class="text-[11px] font-bold text-slate-400 uppercase">Peserta Terdaftar / Hadir (QR)</div>
+                            <div class="font-extrabold text-blue-700">
+                                <span x-text="detailEvent?.effective_registered_count ?? detailEvent?.jumlah_peserta ?? 0"></span> Terdaftar •
+                                <span class="text-emerald-700" x-text="(detailEvent?.attended_count ?? 0) + ' Hadir (' + (detailEvent?.attendance_percentage ?? 0) + '%)'"></span>
+                            </div>
                         </div>
                         <div>
                             <div class="text-[11px] font-bold text-slate-400 uppercase">Calon Mahasiswa Diperoleh</div>
-                            <div class="font-extrabold text-indigo-700" x-text="detailEvent?.jumlah_calon_mahasiswa ?? 0"></div>
+                            <div class="font-extrabold text-indigo-700" x-text="detailEvent?.effective_calon_mahasiswa_count ?? detailEvent?.jumlah_calon_mahasiswa ?? 0"></div>
+                        </div>
+                        <div class="sm:col-span-2 flex items-center justify-between pt-2 border-t border-slate-200/70">
+                            <span class="text-xs font-mono text-slate-600" x-text="detailEvent?.qr_code ? ('Token QR: ' + detailEvent.qr_code) : ''"></span>
+                            <a :href="'/events/rekap/' + detailEvent?.id" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">
+                                Buka Daftar Peserta &amp; Scan QR &rarr;
+                            </a>
                         </div>
                     </div>
                     <div>

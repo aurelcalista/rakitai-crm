@@ -2,31 +2,129 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Event;
 use App\Models\Sekolah;
 use App\Models\Perusahaan;
 use App\Models\Prodi;
 use App\Models\Prospek;
 use App\Models\ProspekTimeline;
+use App\Services\EventAttendanceService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
 class QuickContactController extends Controller
 {
-    public function create()
+    private function getSelectableEvents()
+    {
+        return Event::whereNotIn('status', ['Cancelled', 'cancelled', 'Batal', 'batal'])
+            ->orderByDesc('tanggal')
+            ->orderByDesc('id')
+            ->get(['id', 'name', 'nama', 'tanggal', 'lokasi', 'qr_code', 'status']);
+    }
+
+    private function resolveSelectedEvent(?string $eventQr, ?int $eventId): ?Event
+    {
+        $qr = trim((string) $eventQr);
+        if ($qr !== '') {
+            return app(EventAttendanceService::class)->resolveEventByQrToken($qr);
+        }
+
+        if ($eventId) {
+            return Event::find($eventId);
+        }
+
+        return null;
+    }
+
+    private function recordEventAndRedirect(?Event $event, Prospek $prospek, array $validated, string $formattedWa, string $instansiName, string $redirectRoute)
+    {
+        if (!$event) {
+            return redirect()->route($redirectRoute);
+        }
+
+        $sourceChannel = !empty($validated['event_qr']) ? 'qr_scan' : 'presensi_form';
+        $checkIn = app(EventAttendanceService::class)->checkInByQr($event->qr_code, [
+            'prospek_id'    => $prospek->id,
+            'nama'          => $validated['nama'],
+            'email'         => $validated['email'] ?? null,
+            'no_whatsapp'   => $formattedWa,
+            'asal_instansi' => $instansiName,
+            'asal_kelas'    => $validated['asal_kelas'] ?? null,
+            'prodi_id'      => $validated['prodi_id'] === 'lainnya' ? null : $validated['prodi_id'],
+            'kelas'         => $validated['kelas'],
+        ], null, $sourceChannel);
+
+        return redirect()->route($redirectRoute)->with([
+            'event_name'        => $event->name ?: $event->nama,
+            'event_checkin_msg' => $checkIn['message'] ?? 'Kehadiran event berhasil dicatat.',
+            'already_attended'  => (bool) ($checkIn['already_attended'] ?? false),
+        ]);
+    }
+
+    public function create(Request $request)
     {
         $sekolahs = Sekolah::where('status', 'Aktif')->orderBy('nama')->get();
         $perusahaans = Perusahaan::where('status', 'Aktif')->orderBy('nama')->get();
         $prodis = Prodi::where('status', 'Aktif')->orderBy('nama')->get();
+        $events = $this->getSelectableEvents();
 
-        return view('quick-contact.create', compact('sekolahs', 'perusahaans', 'prodis'));
+        $event = null;
+        $eventQr = trim((string) $request->query('event_qr', $request->query('qr', '')));
+        $qrInvalid = false;
+        if ($eventQr !== '') {
+            $event = app(EventAttendanceService::class)->resolveEventByQrToken($eventQr);
+            if (!$event) {
+                $qrInvalid = true;
+            }
+        }
+
+        return view('quick-contact.create', compact('sekolahs', 'perusahaans', 'prodis', 'events', 'event', 'eventQr', 'qrInvalid'));
     }
 
-    public function createCorporate()
+    public function createFromQr(string $qrCode)
+    {
+        $sekolahs = Sekolah::where('status', 'Aktif')->orderBy('nama')->get();
+        $perusahaans = Perusahaan::where('status', 'Aktif')->orderBy('nama')->get();
+        $prodis = Prodi::where('status', 'Aktif')->orderBy('nama')->get();
+        $events = $this->getSelectableEvents();
+
+        $eventQr = trim($qrCode);
+        $event = app(EventAttendanceService::class)->resolveEventByQrToken($eventQr);
+        $qrInvalid = !$event;
+
+        return view('quick-contact.create', compact('sekolahs', 'perusahaans', 'prodis', 'events', 'event', 'eventQr', 'qrInvalid'));
+    }
+
+    public function createCorporate(Request $request)
     {
         $perusahaans = Perusahaan::where('status', 'Aktif')->orderBy('nama')->get();
         $prodis = Prodi::where('status', 'Aktif')->orderBy('nama')->get();
+        $events = $this->getSelectableEvents();
 
-        return view('quick-contact.create-corporate', compact('perusahaans', 'prodis'));
+        $event = null;
+        $eventQr = trim((string) $request->query('event_qr', $request->query('qr', '')));
+        $qrInvalid = false;
+        if ($eventQr !== '') {
+            $event = app(EventAttendanceService::class)->resolveEventByQrToken($eventQr);
+            if (!$event) {
+                $qrInvalid = true;
+            }
+        }
+
+        return view('quick-contact.create-corporate', compact('perusahaans', 'prodis', 'events', 'event', 'eventQr', 'qrInvalid'));
+    }
+
+    public function createCorporateFromQr(string $qrCode)
+    {
+        $perusahaans = Perusahaan::where('status', 'Aktif')->orderBy('nama')->get();
+        $prodis = Prodi::where('status', 'Aktif')->orderBy('nama')->get();
+        $events = $this->getSelectableEvents();
+
+        $eventQr = trim($qrCode);
+        $event = app(EventAttendanceService::class)->resolveEventByQrToken($eventQr);
+        $qrInvalid = !$event;
+
+        return view('quick-contact.create-corporate', compact('perusahaans', 'prodis', 'events', 'event', 'eventQr', 'qrInvalid'));
     }
 
     public function store(Request $request)
@@ -51,7 +149,18 @@ class QuickContactController extends Controller
             'prodi_id'          => 'required|string',
             'prodi_lainnya'     => 'nullable|required_if:prodi_id,lainnya|string|max:255',
             'kelas'             => 'required|in:Reguler,Karyawan',
+            'event_qr'          => 'nullable|string|max:120',
+            'event_id'          => 'nullable|integer|exists:events,id',
+            'email'             => 'nullable|email|max:255',
         ]);
+
+        $event = $this->resolveSelectedEvent($validated['event_qr'] ?? null, isset($validated['event_id']) ? (int) $validated['event_id'] : null);
+        if (!empty($validated['event_qr']) && !$event) {
+            return redirect()->back()->withInput()->withErrors(['event_qr' => 'Kode QR Event tidak valid atau tidak ditemukan.']);
+        }
+        if ($event && in_array(strtolower((string) $event->status), ['cancelled', 'batal'], true)) {
+            return redirect()->back()->withInput()->withErrors(['event_qr' => 'Event ini sudah dibatalkan sehingga absensi QR ditutup.']);
+        }
 
         if ($validated['jenis_instansi'] === 'Sekolah' && empty($validated['sekolah_id']) && empty($request->sekolah_manual)) {
             return redirect()->back()->withInput()->withErrors(['sekolah_id' => 'Nama sekolah wajib dipilih atau diisi manual jika belum terdaftar.']);
@@ -129,7 +238,8 @@ class QuickContactController extends Controller
                 'sekolah_id'    => $sekolahId ?: $existing->sekolah_id,
                 'wilayah_id'    => $wilayahId ?: $existing->wilayah_id,
                 'perusahaan_id' => $perusahaanId ?: $existing->perusahaan_id,
-                'source'        => Prospek::SOURCE_PRESENSI_SISWA,
+                'source'          => Prospek::SOURCE_PRESENSI_SISWA,
+                'source_event_id' => $existing->source_event_id ?: $event?->id,
             ]);
 
             ProspekTimeline::create([
@@ -141,7 +251,7 @@ class QuickContactController extends Controller
                 'time'         => now(),
             ]);
 
-            return redirect()->route('kontak-cepat.terima-kasih');
+            return $this->recordEventAndRedirect($event, $existing, $validated, $formattedWa, $name, 'kontak-cepat.terima-kasih');
         }
 
         $prospek = Prospek::create([
@@ -161,6 +271,7 @@ class QuickContactController extends Controller
             'status'           => 'BARU',
             'stage_number'     => 1,
             'source'           => Prospek::SOURCE_PRESENSI_SISWA,
+            'source_event_id'  => $event?->id,
             'notes'            => $notes,
             'owner_id'         => null, // Owner awal murni Sistem
             'sales_id'         => null, // Tidak otomatis menugaskan Sales
@@ -179,7 +290,13 @@ class QuickContactController extends Controller
             'time'         => now(),
         ]);
 
-        return redirect()->route('kontak-cepat.terima-kasih');
+        return $this->recordEventAndRedirect($event, $prospek, $validated, $formattedWa, $name, 'kontak-cepat.terima-kasih');
+    }
+
+    public function storeFromQr(Request $request, string $qrCode)
+    {
+        $request->merge(['event_qr' => $qrCode]);
+        return $this->store($request);
     }
 
     public function storeCorporate(Request $request)
@@ -203,7 +320,18 @@ class QuickContactController extends Controller
             'prodi_id'          => 'required|string',
             'prodi_lainnya'     => 'nullable|required_if:prodi_id,lainnya|string|max:255',
             'kelas'             => 'required|in:Reguler,Karyawan',
+            'event_qr'          => 'nullable|string|max:120',
+            'event_id'          => 'nullable|integer|exists:events,id',
+            'email'             => 'nullable|email|max:255',
         ]);
+
+        $event = $this->resolveSelectedEvent($validated['event_qr'] ?? null, isset($validated['event_id']) ? (int) $validated['event_id'] : null);
+        if (!empty($validated['event_qr']) && !$event) {
+            return redirect()->back()->withInput()->withErrors(['event_qr' => 'Kode QR Event tidak valid atau tidak ditemukan.']);
+        }
+        if ($event && in_array(strtolower((string) $event->status), ['cancelled', 'batal'], true)) {
+            return redirect()->back()->withInput()->withErrors(['event_qr' => 'Event ini sudah dibatalkan sehingga absensi QR ditutup.']);
+        }
 
         $name = $validated['nama'];
         $perusahaanId = null;
@@ -241,8 +369,9 @@ class QuickContactController extends Controller
                 'prodi_id'      => $validated['prodi_id'] === 'lainnya' ? $existing->prodi_id : ($validated['prodi_id'] ?? $existing->prodi_id),
                 'prodi_lainnya' => $validated['prodi_id'] === 'lainnya' ? ($validated['prodi_lainnya'] ?? $existing->prodi_lainnya) : $existing->prodi_lainnya,
                 'kelas'         => $validated['kelas'] ?? $existing->kelas,
-                'perusahaan_id' => $perusahaanId ?: $existing->perusahaan_id,
-                'wilayah_id'    => $wilayahId ?: $existing->wilayah_id,
+                'perusahaan_id'   => $perusahaanId ?: $existing->perusahaan_id,
+                'wilayah_id'      => $wilayahId ?: $existing->wilayah_id,
+                'source_event_id' => $existing->source_event_id ?: $event?->id,
             ]);
 
             ProspekTimeline::create([
@@ -254,7 +383,7 @@ class QuickContactController extends Controller
                 'time'         => now(),
             ]);
 
-            return redirect()->route('kontak-cepat.terima-kasih-corporate');
+            return $this->recordEventAndRedirect($event, $existing, $validated, $formattedWa, $name, 'kontak-cepat.terima-kasih-corporate');
         }
 
         $prospek = Prospek::create([
@@ -274,6 +403,7 @@ class QuickContactController extends Controller
             'status'           => 'BARU',
             'stage_number'     => 1,
             'source'           => Prospek::SOURCE_PRESENSI_SISWA,
+            'source_event_id'  => $event?->id,
             'notes'            => $notes,
             'owner_id'         => null, // Owner awal Sistem
             'sales_id'         => null,
@@ -292,7 +422,13 @@ class QuickContactController extends Controller
             'time'         => now(),
         ]);
 
-        return redirect()->route('kontak-cepat.terima-kasih-corporate');
+        return $this->recordEventAndRedirect($event, $prospek, $validated, $formattedWa, $name, 'kontak-cepat.terima-kasih-corporate');
+    }
+
+    public function storeCorporateFromQr(Request $request, string $qrCode)
+    {
+        $request->merge(['event_qr' => $qrCode]);
+        return $this->storeCorporate($request);
     }
 
     public function terimaKasih()

@@ -104,6 +104,13 @@ class ProspekPolicy
      */
     public function delete(User $user, Prospek $prospek): bool
     {
-        return in_array(strtolower($user->role), ['admin', 'spv', 'hm', 'sales', 'eo']);
+        $role = strtolower($user->role);
+
+        if ($role === 'sales') {
+            return (int) $prospek->sales_id === (int) $user->id
+                || (int) $prospek->owner_id === (int) $user->id;
+        }
+
+        return in_array($role, ['admin', 'spv', 'hm', 'eo']);
     }
 }

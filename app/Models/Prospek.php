@@ -16,7 +16,7 @@ class Prospek extends Model
         'user_id', 'name', 'email', 'no_registrasi', 'gelombang', 'type', 'category', 'pic', 'pic_phone', 'whatsapp', 'wa_ortu',
         'status', 'status_formulir', 'status_berkas', 'status_ujian', 'nilai_ujian', 'tanggal_ujian',
         'stage_number', 'notes',
-        'wilayah_id', 'sales_id', 'cs_id', 'owner_id', 'source', 'agent',
+        'wilayah_id', 'sales_id', 'cs_id', 'owner_id', 'source', 'source_event_id', 'agent',
         'sekolah_id', 'asal_kelas', 'perusahaan_id', 'prodi_id', 'prodi_lainnya', 'prodi_pilihan_2_id',
         'berkas_data', 'form_data',
         'lost_reason', 'lost_note',
@@ -838,6 +838,16 @@ class Prospek extends Model
             ->latestOfMany();
     }
 
+    public function sourceEvent()
+    {
+        return $this->belongsTo(Event::class, 'source_event_id');
+    }
+
+    public function eventParticipations()
+    {
+        return $this->hasMany(EventParticipant::class, 'prospek_id');
+    }
+
     /**
      * Get SLA status for CS Handover.
      */
@@ -882,6 +892,34 @@ class Prospek extends Model
             ->pluck('id');
 
         return $query->whereIn('sales_id', $subordinateIds);
+    }
+
+    /**
+     * Generate a guaranteed unique PMB registration number (including soft-deleted rows).
+     */
+    public static function generateUniqueNoRegistrasi(?int $year = null): string
+    {
+        $year = $year ?: (int) date('Y');
+        $prefix = "PMB-{$year}-";
+
+        $existingNumbers = self::withTrashed()
+            ->where('no_registrasi', 'like', $prefix . '%')
+            ->pluck('no_registrasi');
+
+        $maxSeq = 0;
+        foreach ($existingNumbers as $code) {
+            if (preg_match('/^PMB-\d{4}-(\d+)$/', (string) $code, $m)) {
+                $maxSeq = max($maxSeq, (int) $m[1]);
+            }
+        }
+
+        $nextSeq = max($maxSeq + 1, self::withTrashed()->whereYear('created_at', $year)->count() + 1);
+        do {
+            $candidate = $prefix . str_pad((string) $nextSeq, 4, '0', STR_PAD_LEFT);
+            $nextSeq++;
+        } while (self::withTrashed()->where('no_registrasi', $candidate)->exists());
+
+        return $candidate;
     }
 
     /**

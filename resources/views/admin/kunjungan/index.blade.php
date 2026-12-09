@@ -13,6 +13,7 @@
         searchQuery: '',
         filterJenis: 'all',
         filterStatus: 'all',
+        filterStatusTindakLanjut: 'all',
         filterSales: 'all',
         startDate: '',
         endDate: '',
@@ -25,6 +26,7 @@
                 const matchQ = !q || String(k.id).toLowerCase().includes(q) || (k.nomor && k.nomor.toLowerCase().includes(q)) || (k.nama_tempat && k.nama_tempat.toLowerCase().includes(q)) || (k.sales && k.sales.toLowerCase().includes(q));
                 const matchJ = this.filterJenis === 'all' || (k.jenis && k.jenis.toLowerCase() === this.filterJenis.toLowerCase());
                 const matchS = this.filterStatus === 'all' || (k.status && k.status.toLowerCase() === this.filterStatus.toLowerCase());
+                const matchTl = this.filterStatusTindakLanjut === 'all' || (k.status_tindak_lanjut || 'Perlu Tindak Lanjut') === this.filterStatusTindakLanjut;
                 const matchSales = this.filterSales === 'all' || k.sales === this.filterSales;
                 let matchDate = true;
                 if (this.startDate && k.tanggal_raw) {
@@ -33,7 +35,7 @@
                 if (this.endDate && k.tanggal_raw) {
                     matchDate = matchDate && (k.tanggal_raw <= this.endDate);
                 }
-                return matchQ && matchJ && matchS && matchSales && matchDate;
+                return matchQ && matchJ && matchS && matchTl && matchSales && matchDate;
             });
         },
         get paginated() {
@@ -43,7 +45,7 @@
         get totalPages() {
             return Math.ceil(this.filtered.length / this.perPage) || 1;
         }
-    }" x-effect="searchQuery; filterJenis; filterStatus; filterSales; startDate; endDate; currentPage = 1">
+    }" x-effect="searchQuery; filterJenis; filterStatus; filterStatusTindakLanjut; filterSales; startDate; endDate; currentPage = 1">
 
         <!-- Header -->
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/80 shadow-xs">
@@ -54,7 +56,7 @@
             <div class="flex flex-wrap items-center gap-2 text-xs font-semibold">
                 {{-- Tombol Unduh Spreadsheet --}}
                 <a 
-                    :href="'{{ route('export.kunjungan') }}' + (startDate || endDate || filterSales !== 'all' || filterJenis !== 'all' ? '?' + new URLSearchParams({start_date: startDate || '', end_date: endDate || '', sales_id: filterSales !== 'all' ? filterSales : '', jenis: filterJenis !== 'all' ? filterJenis : ''}).toString() : '')"
+                    :href="'{{ route('export.kunjungan') }}' + (startDate || endDate || filterSales !== 'all' || filterJenis !== 'all' || filterStatusTindakLanjut !== 'all' ? '?' + new URLSearchParams({start_date: startDate || '', end_date: endDate || '', sales_id: filterSales !== 'all' ? filterSales : '', jenis: filterJenis !== 'all' ? filterJenis : '', status_tindak_lanjut: filterStatusTindakLanjut !== 'all' ? filterStatusTindakLanjut : ''}).toString() : '')"
                     target="_blank"
                     class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-xs transition cursor-pointer"
                     title="Unduh Spreadsheet Data Kunjungan (.xlsx)"
@@ -76,9 +78,15 @@
                     <input type="text" x-model="searchQuery" placeholder="Cari nomor, sekolah/perusahaan, nama Sales..." class="w-full text-xs pl-9 pr-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-purple-200">
                 </div>
                 <select x-model="filterSales" class="text-xs px-3 py-2.5 rounded-xl border border-slate-200 bg-white focus:outline-none sm:w-44">
-                    <option value="all">Semua Sales</option>
+                    <option value="all">Semua Petugas</option>
                     @foreach($salesList as $s)
-                        @if($s !== 'Semua Sales')<option value="{{ $s }}">{{ $s }}</option>@endif
+                        @if($s !== 'Semua Petugas' && $s !== 'Semua Sales')<option value="{{ $s }}">{{ $s }}</option>@endif
+                    @endforeach
+                </select>
+                <select x-model="filterStatusTindakLanjut" class="text-xs px-3 py-2.5 rounded-xl border border-slate-200 bg-white focus:outline-none sm:w-44">
+                    <option value="all">Semua Tindak Lanjut</option>
+                    @foreach(($statusTindakLanjutOptions ?? \App\Models\Kunjungan::STATUS_TINDAK_LANJUT_OPTIONS) as $tlOpt)
+                        <option value="{{ $tlOpt }}">{{ $tlOpt }}</option>
                     @endforeach
                 </select>
                 <select x-model="filterJenis" class="text-xs px-3 py-2.5 rounded-xl border border-slate-200 bg-white focus:outline-none sm:w-40">

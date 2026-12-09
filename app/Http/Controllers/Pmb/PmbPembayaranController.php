@@ -10,6 +10,7 @@ use App\Models\VoucherUsage;
 use App\Services\MidtransService;
 use App\Services\PaymentNotificationService;
 use App\Services\VoucherDiscountService;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
@@ -878,6 +879,14 @@ class PmbPembayaranController extends Controller
         $regNo = $prospek->no_registrasi ?: ('REG-' . str_pad((string) $prospek->id, 4, '0', STR_PAD_LEFT));
 
         DB::transaction(function () use ($prospek) {
+            if (!empty($prospek->no_registrasi)) {
+                $collision = Prospek::where('no_registrasi', $prospek->no_registrasi)
+                    ->where('id', '!=', $prospek->id)
+                    ->exists();
+                if ($collision) {
+                    $prospek->no_registrasi = Prospek::generateUniqueNoRegistrasi();
+                }
+            }
             $prospek->deleted_by = null;
             $prospek->saveQuietly();
             $prospek->restore();
@@ -1069,101 +1078,123 @@ class PmbPembayaranController extends Controller
         return redirect()->back()->with('success', "Voucher '{$voucher->code}' berhasil {$statusText}.");
     }
 
-    public function verify(Request $request, $id)
+    public function verify(Request $request, $id, \App\Services\PaymentVerificationService $verificationService)
     {
         $role = strtolower(auth()->user()->role ?? '');
-        if (in_array($role, ['sales'])) {
-            abort(403, 'Role ' . auth()->user()->role . ' tidak memiliki kewenangan untuk memverifikasi pembayaran secara manual.');
+        if (!in_array($role, ['cs', 'admin', 'hm', 'head marketing', 'spv'], true)) {
+            abort(403, 'Role ' . auth()->user()->role . ' tidak memiliki kewenangan untuk memverifikasi pembayaran.');
         }
 
         $transaksi = Transaksi::findOrFail($id);
-        $user = auth()->user();
+        $result = $verificationService->verify($transaksi, auth()->user());
 
-        // Idempotency guard: jangan proses ulang jika sudah terverifikasi
-        if ($transaksi->payment_status === Transaksi::STATUS_VERIFIED) {
-            return redirect()->back()->with('info', "Transaksi {$transaksi->order_id} sudah terverifikasi sebelumnya. Tidak ada perubahan.");
-        }
-
-        DB::transaction(function () use ($transaksi, $user) {
-            // Re-fetch with lock untuk mencegah race condition
-            $transaksi = Transaksi::lockForUpdate()->findOrFail($transaksi->id);
-
-            // Double-check setelah lock — ada kemungkinan proses lain sudah memverifikasi
-            if ($transaksi->payment_status === Transaksi::STATUS_VERIFIED) {
-                return; // Sudah terverifikasi, skip
-            }
-
-            $transaksi->update([
-                'payment_status' => Transaksi::STATUS_VERIFIED,
-                'verified_by'    => $user->id,
-                'verified_at'    => now(),
-                'rejected_by'    => null,
-                'rejected_at'    => null,
-                'rejection_reason' => null,
-            ]);
-
-            // Catat di timeline prospek
-            if ($transaksi->prospek_id) {
-                \App\Models\ProspekTimeline::create([
-                    'prospek_id' => $transaksi->prospek_id,
-                    'user_id'    => $user->id,
-                    'title'      => 'Verifikasi Pembayaran PMB',
-                    'notes'      => "Pembayaran Order ID {$transaksi->order_id} sebesar Rp " . number_format($transaksi->nominal, 0, ',', '.') . " berhasil diverifikasi oleh {$user->name} ({$user->role}).",
-                    'time'       => now(),
-                ]);
-
-                // Cek apakah seluruh komponen prospek sekarang lunas
-                $prospek = $transaksi->prospek;
-                if ($prospek) {
-                    $prospek->load('transaksis');
-                    $rekap = self::calculateRekap($prospek);
-                    if ($rekap['is_lunas'] && $prospek->status !== 'LUNAS') {
-                        $prospek->update(['status' => 'LUNAS']);
-                    }
-                }
-
-                PaymentNotificationService::notifyAllRoles($transaksi, 'verified');
-            }
-        });
-
-        return redirect()->back()->with('success', "Transaksi {$transaksi->order_id} berhasil diverifikasi!");
+        return match ($result['status']) {
+            'verified'         => redirect()->back()->with('success', $result['message']),
+            'already_verified' => redirect()->back()->with('info', $result['message']),
+            default            => redirect()->back()->with('error', $result['message']),
+        };
     }
 
     public function reject(Request $request, $id)
     {
         $role = strtolower(auth()->user()->role ?? '');
-        if (in_array($role, ['sales'])) {
-            abort(403, 'Role ' . auth()->user()->role . ' tidak memiliki kewenangan untuk menolak pembayaran secara manual.');
+        if (in_array($role, ['sales', 'data analyst', 'data-analyst'])) {
+            abort(403, 'Role ' . auth()->user()->role . ' tidak memiliki kewenangan untuk menolak pembayaran.');
         }
 
         $transaksi = Transaksi::findOrFail($id);
+        if ($role === 'cs' && strtoupper((string) $transaksi->metode_pembayaran) === 'MIDTRANS') {
+            abort(403, 'Pembayaran Online tidak dapat ditolak manual oleh CS.');
+        }
+        if ($transaksi->payment_status === Transaksi::STATUS_VERIFIED) {
+            return redirect()->back()->with('error', 'Transaksi yang sudah terverifikasi tidak dapat ditolak.');
+        }
+
         $user = auth()->user();
 
         $request->validate([
             'rejection_reason' => 'required|string|max:500',
         ]);
 
-        $transaksi->update([
-            'payment_status' => Transaksi::STATUS_REJECTED,
-            'rejected_by' => $user->id,
-            'rejected_at' => now(),
-            'rejection_reason' => $request->rejection_reason,
-        ]);
-
-        // Catat di timeline prospek
-        if ($transaksi->prospek_id) {
-            \App\Models\ProspekTimeline::create([
-                'prospek_id' => $transaksi->prospek_id,
-                'user_id' => $user->id,
-                'title' => 'Pembayaran PMB Ditolak',
-                'notes' => "Pembayaran Order ID {$transaksi->order_id} ditolak oleh {$user->name} ({$user->role}). Alasan: {$request->rejection_reason}",
-                'time' => now(),
+        DB::transaction(function () use ($transaksi, $user, $request) {
+            $locked = Transaksi::lockForUpdate()->findOrFail($transaksi->id);
+            if ($locked->payment_status === Transaksi::STATUS_VERIFIED) {
+                return;
+            }
+            $oldStatus = $locked->payment_status;
+            $locked->update([
+                'payment_status' => Transaksi::STATUS_REJECTED,
+                'rejected_by' => $user->id,
+                'rejected_at' => now(),
+                'rejection_reason' => $request->rejection_reason,
             ]);
 
-            PaymentNotificationService::notifyAllRoles($transaksi, 'rejected');
-        }
+            $locked->recordStatusChange(
+                $user,
+                $oldStatus,
+                Transaksi::STATUS_REJECTED,
+                $request->rejection_reason
+            );
+
+            // Catat di timeline prospek
+            if ($locked->prospek_id) {
+                \App\Models\ProspekTimeline::create([
+                    'prospek_id' => $locked->prospek_id,
+                    'user_id' => $user->id,
+                    'title' => 'Pembayaran PMB Ditolak',
+                    'notes' => "Pembayaran Order ID {$locked->order_id} ditolak oleh {$user->name} ({$user->role}). Alasan: {$request->rejection_reason}",
+                    'time' => now(),
+                ]);
+
+                PaymentNotificationService::notifyAllRoles($locked, 'rejected');
+            }
+        });
 
         return redirect()->back()->with('error', "Transaksi {$transaksi->order_id} telah ditolak/dibatalkan.");
+    }
+
+    /**
+     * Serve uploaded offline payment proof from private disk with strict authorization.
+     */
+    public function viewProof(Transaksi $transaksi)
+    {
+        $user = auth()->user();
+        abort_if(!$user, 403);
+
+        $role = strtolower($user->role ?? '');
+        $isAuthorizedStaff = in_array($role, ['admin', 'hm', 'head marketing', 'cs', 'spv'], true);
+        $isOwningCamaba = $role === 'camaba' && $transaksi->prospek && (int) $transaksi->prospek->user_id === (int) $user->id;
+
+        abort_if(!$isAuthorizedStaff && !$isOwningCamaba, 403, 'Anda tidak berwenang melihat bukti pembayaran ini.');
+        abort_if(empty($transaksi->payment_proof_path), 404, 'Bukti pembayaran tidak tersedia.');
+
+        if (\Illuminate\Support\Facades\Storage::disk('local')->exists($transaksi->payment_proof_path)) {
+            return \Illuminate\Support\Facades\Storage::disk('local')->response($transaksi->payment_proof_path);
+        }
+
+        abort_if(!\Illuminate\Support\Facades\Storage::disk('public')->exists($transaksi->payment_proof_path), 404, 'Berkas bukti pembayaran tidak ditemukan.');
+        return \Illuminate\Support\Facades\Storage::disk('public')->response($transaksi->payment_proof_path);
+    }
+
+    /**
+     * Manually send or retry payment receipt email for a verified transaction.
+     */
+    public function resendReceipt(Request $request, $id): RedirectResponse
+    {
+        $role = strtolower(auth()->user()->role ?? '');
+        abort_if(!in_array($role, ['admin', 'hm', 'head marketing', 'cs'], true), 403);
+
+        $transaksi = Transaksi::with(['prospek.user', 'prospek.prodi'])->findOrFail($id);
+        if ($transaksi->payment_status !== Transaksi::STATUS_VERIFIED) {
+            return redirect()->back()->with('error', 'Bukti pembayaran email hanya dapat dikirim untuk transaksi berstatus terverifikasi.');
+        }
+
+        $log = app(\App\Services\PaymentReceiptService::class)->sendNow($transaksi, auth()->id(), true);
+        if ($log && $log->status === \App\Models\PaymentEmailLog::STATUS_SENT) {
+            return redirect()->back()->with('success', "Email bukti pembayaran untuk {$transaksi->order_id} berhasil dikirim ke {$log->recipient_email}.");
+        }
+
+        return redirect()->back()->with('error', 'Pengiriman email bukti pembayaran gagal: ' . ($log?->error_message ?: 'Periksa konfigurasi mail atau alamat email penerima.'));
     }
 
     public function sync(Request $request, $id, MidtransService $midtransService)

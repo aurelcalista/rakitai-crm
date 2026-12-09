@@ -1757,6 +1757,8 @@ class CrmController extends Controller
 
     public function prospekStore(Request $request)
     {
+        \Illuminate\Support\Facades\Gate::authorize('create', Prospek::class);
+
         if ($request->filled('whatsapp')) {
             $rawWa = preg_replace('/[^0-9]/', '', (string)$request->whatsapp);
             $cleanWa = preg_replace('/^(62|0)+/', '', $rawWa);
@@ -1931,6 +1933,8 @@ class CrmController extends Controller
      */
     public function prospekPresensiManual(Request $request)
     {
+        \Illuminate\Support\Facades\Gate::authorize('create', Prospek::class);
+
         if ($request->filled('no_whatsapp')) {
             $rawWa = preg_replace('/[^0-9]/', '', (string)$request->no_whatsapp);
             $cleanWa = preg_replace('/^(62|0)+/', '', $rawWa);
@@ -2758,43 +2762,6 @@ class CrmController extends Controller
         $query = \App\Models\Kunjungan::with(['sales', 'user', 'participants', 'prospek', 'dosen'])
             ->orderBy('tanggal', 'desc')
             ->orderBy('id', 'desc');
-
-        if ($user) {
-            $role = strtolower($user->role);
-            if ($role === 'sales') {
-                $query->where(function ($q) use ($user) {
-                    $q->where('user_id', $user->id)
-                      ->orWhere('sales_id', $user->id);
-                });
-            } elseif ($role === 'cs') {
-                $query->where(function ($q) use ($user) {
-                    $q->where('user_id', $user->id)
-                      ->orWhere('sales_id', $user->id)
-                      ->orWhereHas('participants', function ($pq) use ($user) {
-                          $pq->where('users.id', $user->id);
-                      })
-                      ->orWhereNotNull('prospek_id');
-                });
-            } elseif ($role === 'spv') {
-                $salesIds = array_unique(array_merge([$user->id], $user->teamMemberIds()));
-                $query->where(function ($q) use ($salesIds) {
-                    $q->whereIn('sales_id', $salesIds)
-                      ->orWhereIn('user_id', $salesIds);
-                });
-            } elseif ($role === 'hm' && $user->wilayah_id) {
-                $hmIds = array_unique(array_merge([$user->id], $user->hmMemberIds()));
-                $query->where(function ($q) use ($hmIds) {
-                    $q->whereIn('sales_id', $hmIds)
-                      ->orWhereIn('user_id', $hmIds);
-                });
-            } elseif ($role === 'eo') {
-                $query->where(function ($q) use ($user) {
-                    $q->where('user_id', $user->id)
-                      ->orWhere('sales_id', $user->id)
-                      ->orWhereNotNull('prospek_id');
-                });
-            }
-        }
 
         if (request()->filled('jenis')) {
             $jenis = ucfirst(strtolower(request('jenis')));

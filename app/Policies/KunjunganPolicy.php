@@ -20,54 +20,12 @@ class KunjunganPolicy
 
     /**
      * Determine whether the user can view a specific visit record.
+     * Otorisasi berbasis hak akses role (lintas role & lintas petugas), bukan kepemilikan data,
+     * sehingga Sales, CS, dan role berwenang lainnya dapat melihat & melanjutkan kunjungan siapa pun.
      */
     public function view(User $user, Kunjungan $kunjungan): bool
     {
-        $role = strtolower($user->role);
-
-        if (in_array($role, ['admin', 'data analyst', 'data-analyst'])) {
-            return true;
-        }
-
-        if ($this->isOwnVisit($user, $kunjungan)) {
-            return true;
-        }
-
-        if ($role === 'cs' && $this->isParticipant($user, $kunjungan)) {
-            return true;
-        }
-
-        if ($role === 'hm') {
-            if ($user->wilayah_id === null) {
-                return true;
-            }
-            if ($this->isOfficerInSet($kunjungan, $user->hmMemberIds())) {
-                return true;
-            }
-            if ($kunjungan->prospek_id && $kunjungan->prospek) {
-                return $user->isWithinWilayahScope($kunjungan->prospek->wilayah_id);
-            }
-            return false;
-        }
-
-        if ($role === 'spv') {
-            if ($this->isOfficerInSet($kunjungan, $user->teamMemberIds())) {
-                return true;
-            }
-            if ($kunjungan->prospek_id && $kunjungan->prospek) {
-                return $this->isProspekAccessibleBySpv($user, $kunjungan->prospek);
-            }
-            return false;
-        }
-
-        if (in_array($role, ['sales', 'cs', 'eo'])) {
-            if ($kunjungan->prospek_id && $kunjungan->prospek) {
-                return $user->can('view', $kunjungan->prospek);
-            }
-            return false;
-        }
-
-        return false;
+        return $this->viewAny($user);
     }
 
     /**

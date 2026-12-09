@@ -360,46 +360,54 @@ class AnalystExportService
 
         $query = Transaksi::with(['prospek.prodi', 'prospek.sales', 'verifier'])
             ->where(function ($q) {
-                $q->where('payment_status', Transaksi::STATUS_VERIFIED)
-                  ->orWhereNull('payment_status');
+                $q->where('transaksis.payment_status', Transaksi::STATUS_VERIFIED)
+                  ->orWhereNull('transaksis.payment_status');
             });
 
         if (!empty($params['from_date'])) {
-            $query->whereDate('tanggal', '>=', $params['from_date']);
+            $query->whereDate('transaksis.tanggal', '>=', $params['from_date']);
         }
         if (!empty($params['to_date'])) {
-            $query->whereDate('tanggal', '<=', $params['to_date']);
+            $query->whereDate('transaksis.tanggal', '<=', $params['to_date']);
         }
 
         // Sinkronisasi dengan filter prospek aktif bila tersedia
-        $hasProspekFilter = !empty($params['ta']) || !empty($params['wilayah_id']) || !empty($params['prodi_id'])
-            || !empty($params['kelas']) || !empty($params['source']) || !empty($params['sales_id']);
+        $hasProspekFilter = (!empty($params['ta']) && $params['ta'] !== 'all')
+            || (!empty($params['wilayah_id']) && $params['wilayah_id'] !== 'all')
+            || (!empty($params['prodi_id']) && $params['prodi_id'] !== 'all')
+            || (!empty($params['kelas']) && $params['kelas'] !== 'all')
+            || (!empty($params['gelombang']) && $params['gelombang'] !== 'all')
+            || (!empty($params['source']) && $params['source'] !== 'all')
+            || (!empty($params['sales_id']) && $params['sales_id'] !== 'all');
 
         if ($hasProspekFilter) {
             $query->whereHas('prospek', function ($q) use ($params) {
                 if (!empty($params['ta']) && $params['ta'] !== 'all') {
-                    $q->where('tahun_akademik', $params['ta']);
+                    $q->where('prospeks.tahun_akademik', $params['ta']);
                 }
                 if (!empty($params['wilayah_id']) && $params['wilayah_id'] !== 'all') {
                     $wilayah = Wilayah::find($params['wilayah_id']);
                     if ($wilayah) {
                         $descendantIds = array_merge([$wilayah->id], $wilayah->getDescendantIds());
-                        $q->whereIn('wilayah_id', $descendantIds);
+                        $q->whereIn('prospeks.wilayah_id', $descendantIds);
                     } else {
-                        $q->where('wilayah_id', $params['wilayah_id']);
+                        $q->where('prospeks.wilayah_id', $params['wilayah_id']);
                     }
                 }
                 if (!empty($params['prodi_id']) && $params['prodi_id'] !== 'all') {
-                    $q->where('prodi_id', $params['prodi_id']);
+                    $q->where('prospeks.prodi_id', $params['prodi_id']);
                 }
                 if (!empty($params['kelas']) && $params['kelas'] !== 'all') {
-                    $q->where('kelas', $params['kelas']);
+                    $q->where('prospeks.kelas', $params['kelas']);
+                }
+                if (!empty($params['gelombang']) && $params['gelombang'] !== 'all') {
+                    $q->where('prospeks.gelombang', $params['gelombang']);
                 }
                 if (!empty($params['source']) && $params['source'] !== 'all') {
-                    $q->where('source', $params['source']);
+                    $q->where('prospeks.source', $params['source']);
                 }
                 if (!empty($params['sales_id']) && $params['sales_id'] !== 'all') {
-                    $q->where('sales_id', $params['sales_id']);
+                    $q->where('prospeks.sales_id', $params['sales_id']);
                 }
             });
         }
@@ -461,15 +469,30 @@ class AnalystExportService
 
         $this->setupSheetHeader($sheet, $headers, 1);
 
-        $salesUsers = User::where('role', 'Sales')
-            ->where('status', 'Aktif')
-            ->with(['supervisor', 'wilayah'])
-            ->get();
+        $baseProspekQuery = $this->buildProspekQuery($params);
 
-        $csUsers = User::where('role', 'CS')
-            ->where('status', 'Aktif')
-            ->with(['wilayah'])
-            ->get();
+        $salesQuery = User::where('users.role', 'Sales')
+            ->where('users.status', 'Aktif')
+            ->with(['supervisor', 'wilayah']);
+        if (!empty($params['wilayah_id']) && $params['wilayah_id'] !== 'all') {
+            $salesQuery->where('users.wilayah_id', $params['wilayah_id']);
+        }
+        if (!empty($params['sales_id']) && $params['sales_id'] !== 'all') {
+            $salesQuery->where('users.id', $params['sales_id']);
+        }
+        $salesUsers = $salesQuery->get();
+
+        $csQuery = User::where('users.role', 'CS')
+            ->where('users.status', 'Aktif')
+            ->with(['wilayah']);
+        if (!empty($params['wilayah_id']) && $params['wilayah_id'] !== 'all') {
+            $wId = $params['wilayah_id'];
+            $csQuery->where(function ($q) use ($wId) {
+                $q->where('users.wilayah_id', $wId)
+                  ->orWhereHas('activeWilayahes', fn($wq) => $wq->where('wilayahs.id', $wId));
+            });
+        }
+        $csUsers = $csQuery->get();
 
         $row = 2;
         $stringCols = [2, 3]; // ID User, Kode/Email
@@ -477,21 +500,14 @@ class AnalystExportService
 
         // 1. TIM SALES LAPANGAN
         foreach ($salesUsers as $sales) {
-            $prospekQuery = Prospek::where('sales_id', $sales->id);
-            if (!empty($params['from_date'])) {
-                $prospekQuery->whereDate('created_at', '>=', $params['from_date']);
-            }
-            if (!empty($params['to_date'])) {
-                $prospekQuery->whereDate('created_at', '<=', $params['to_date']);
-            }
-            if (!empty($params['ta']) && $params['ta'] !== 'all') {
-                $prospekQuery->where('tahun_akademik', $params['ta']);
-            }
+            $prospekQuery = (clone $baseProspekQuery)->where('prospeks.sales_id', $sales->id);
 
             $totalKontak   = (clone $prospekQuery)->count();
-            $formulirCount = (clone $prospekQuery)->whereIn('status', ['FORMULIR', 'BERKAS', 'CLOSING', 'LUNAS'])->count();
-            $lunasCount    = (clone $prospekQuery)->where('status', 'LUNAS')->count();
-            $followUpCount = FollowUp::where('user_id', $sales->id)->count();
+            $formulirCount = (clone $prospekQuery)->whereIn('prospeks.status', ['FORMULIR', 'BERKAS', 'CLOSING', 'LUNAS'])->count();
+            $lunasCount    = (clone $prospekQuery)->where('prospeks.status', 'LUNAS')->count();
+            $followUpCount = FollowUp::where('follow_ups.user_id', $sales->id)
+                ->whereIn('follow_ups.prospek_id', (clone $prospekQuery)->select('prospeks.id'))
+                ->count();
 
             $konversi = $totalKontak > 0 ? round(($lunasCount / $totalKontak) * 100, 2) : 0;
 
@@ -517,23 +533,20 @@ class AnalystExportService
 
         // 2. TIM CUSTOMER SERVICE (CS)
         foreach ($csUsers as $cs) {
-            $prospekQuery = Prospek::where('cs_id', $cs->id);
-            if (!empty($params['from_date'])) {
-                $prospekQuery->whereDate('created_at', '>=', $params['from_date']);
-            }
-            if (!empty($params['to_date'])) {
-                $prospekQuery->whereDate('created_at', '<=', $params['to_date']);
-            }
-            if (!empty($params['ta']) && $params['ta'] !== 'all') {
-                $prospekQuery->where('tahun_akademik', $params['ta']);
-            }
+            $prospekQuery = (clone $baseProspekQuery)->where('prospeks.cs_id', $cs->id);
 
             $totalKontak   = (clone $prospekQuery)->count();
-            $formulirCount = (clone $prospekQuery)->whereIn('status', ['FORMULIR', 'BERKAS', 'CLOSING', 'LUNAS'])->count();
-            $lunasCount    = (clone $prospekQuery)->where('status', 'LUNAS')->count();
-            $followUpCount = FollowUp::where('user_id', $cs->id)->count();
-            $verifikasiCount = Transaksi::where('verified_by', $cs->id)->count();
-            $verifikasiNominal = (float) Transaksi::where('verified_by', $cs->id)->sum('nominal');
+            $formulirCount = (clone $prospekQuery)->whereIn('prospeks.status', ['FORMULIR', 'BERKAS', 'CLOSING', 'LUNAS'])->count();
+            $lunasCount    = (clone $prospekQuery)->where('prospeks.status', 'LUNAS')->count();
+            $followUpCount = FollowUp::where('follow_ups.user_id', $cs->id)
+                ->whereIn('follow_ups.prospek_id', (clone $baseProspekQuery)->select('prospeks.id'))
+                ->count();
+            $verifikasiCount = Transaksi::where('transaksis.verified_by', $cs->id)
+                ->whereIn('transaksis.prospek_id', (clone $baseProspekQuery)->select('prospeks.id'))
+                ->count();
+            $verifikasiNominal = (float) Transaksi::where('transaksis.verified_by', $cs->id)
+                ->whereIn('transaksis.prospek_id', (clone $baseProspekQuery)->select('prospeks.id'))
+                ->sum('transaksis.nominal');
 
             $konversi = $totalKontak > 0 ? round(($lunasCount / $totalKontak) * 100, 2) : 0;
 
@@ -586,10 +599,10 @@ class AnalystExportService
         $row = 2;
 
         foreach ($sources as $source) {
-            $srcQuery = (clone $query)->where('source', $source);
+            $srcQuery = (clone $query)->where('prospeks.source', $source);
             $kontakCount   = (clone $srcQuery)->count();
-            $formulirCount = (clone $srcQuery)->whereIn('status', ['FORMULIR', 'BERKAS', 'CLOSING', 'LUNAS'])->count();
-            $lunasCount    = (clone $srcQuery)->where('status', 'LUNAS')->count();
+            $formulirCount = (clone $srcQuery)->whereIn('prospeks.status', ['FORMULIR', 'BERKAS', 'CLOSING', 'LUNAS'])->count();
+            $lunasCount    = (clone $srcQuery)->where('prospeks.status', 'LUNAS')->count();
 
             $konversi = $kontakCount > 0 ? round(($lunasCount / $kontakCount) * 100, 2) : 0;
             $share = $totalAll > 0 ? round(($kontakCount / $totalAll) * 100, 2) : 0;
@@ -637,11 +650,18 @@ class AnalystExportService
         $row = 2;
         $stringCols = [1, 11]; // Kode, Telepon PIC (preserve leading zeroes)
 
-        $sekolahs = Sekolah::with(['wilayah'])->get();
+        $sekolahQuery = Sekolah::with(['wilayah']);
+        $perusahaanQuery = Perusahaan::with(['wilayah']);
+        if (!empty($params['wilayah_id']) && $params['wilayah_id'] !== 'all') {
+            $sekolahQuery->where('sekolahs.wilayah_id', $params['wilayah_id']);
+            $perusahaanQuery->where('perusahaans.wilayah_id', $params['wilayah_id']);
+        }
+
+        $sekolahs = $sekolahQuery->get();
         foreach ($sekolahs as $s) {
-            $prospekCount = Prospek::where('sekolah_id', $s->id)->count();
-            $lunasCount   = Prospek::where('sekolah_id', $s->id)->where('status', 'LUNAS')->count();
-            $visitCount   = \App\Models\Kunjungan::where('tujuan_id', $s->id)->where('jenis', 'Sekolah')->count();
+            $prospekCount = Prospek::where('prospeks.sekolah_id', $s->id)->count();
+            $lunasCount   = Prospek::where('prospeks.sekolah_id', $s->id)->where('prospeks.status', 'LUNAS')->count();
+            $visitCount   = \App\Models\Kunjungan::where('kunjungans.tujuan_id', $s->id)->where('kunjungans.jenis', 'Sekolah')->count();
 
             $isContacted = ($visitCount > 0 || $prospekCount > 0) ? 'Sudah Dihubungi' : 'Belum Dihubungi';
 
@@ -663,11 +683,11 @@ class AnalystExportService
             $row++;
         }
 
-        $perusahaans = Perusahaan::with(['wilayah'])->get();
+        $perusahaans = $perusahaanQuery->get();
         foreach ($perusahaans as $p) {
-            $prospekCount = Prospek::where('perusahaan_id', $p->id)->count();
-            $lunasCount   = Prospek::where('perusahaan_id', $p->id)->where('status', 'LUNAS')->count();
-            $visitCount   = \App\Models\Kunjungan::where('tujuan_id', $p->id)->where('jenis', 'Perusahaan')->count();
+            $prospekCount = Prospek::where('prospeks.perusahaan_id', $p->id)->count();
+            $lunasCount   = Prospek::where('prospeks.perusahaan_id', $p->id)->where('prospeks.status', 'LUNAS')->count();
+            $visitCount   = \App\Models\Kunjungan::where('kunjungans.tujuan_id', $p->id)->whereIn('kunjungans.jenis', ['Perusahaan', 'Corporate'])->count();
 
             $isContacted = ($visitCount > 0 || $prospekCount > 0) ? 'Sudah Dihubungi' : 'Belum Dihubungi';
 
@@ -724,30 +744,30 @@ class AnalystExportService
         $query = \App\Models\Kunjungan::with(['sales.wilayah', 'user.wilayah', 'prospek', 'sekolah.wilayah', 'perusahaan.wilayah']);
 
         if (!empty($params['from_date'])) {
-            $query->whereDate('tanggal', '>=', $params['from_date']);
+            $query->whereDate('kunjungans.tanggal', '>=', $params['from_date']);
         }
         if (!empty($params['to_date'])) {
-            $query->whereDate('tanggal', '<=', $params['to_date']);
+            $query->whereDate('kunjungans.tanggal', '<=', $params['to_date']);
         }
         if (!empty($params['sales_id']) && $params['sales_id'] !== 'all') {
             $sId = $params['sales_id'];
             $query->where(function ($sq) use ($sId) {
-                $sq->where('sales_id', $sId)->orWhere('user_id', $sId);
+                $sq->where('kunjungans.sales_id', $sId)->orWhere('kunjungans.user_id', $sId);
             });
         }
         if (!empty($params['wilayah_id']) && $params['wilayah_id'] !== 'all') {
             $wId = $params['wilayah_id'];
             $query->where(function ($wq) use ($wId) {
-                $wq->whereHas('sekolah', fn($sq) => $sq->where('wilayah_id', $wId))
-                   ->orWhereHas('perusahaan', fn($pq) => $pq->where('wilayah_id', $wId))
-                   ->orWhereHas('sales', fn($uq) => $uq->where('wilayah_id', $wId))
-                   ->orWhereHas('user', fn($uq) => $uq->where('wilayah_id', $wId));
+                $wq->whereHas('sekolah', fn($sq) => $sq->where('sekolahs.wilayah_id', $wId))
+                   ->orWhereHas('perusahaan', fn($pq) => $pq->where('perusahaans.wilayah_id', $wId))
+                   ->orWhereHas('sales', fn($uq) => $uq->where('users.wilayah_id', $wId))
+                   ->orWhereHas('user', fn($uq) => $uq->where('users.wilayah_id', $wId));
             });
         }
 
-        $query->orderBy('tanggal', 'desc')
-            ->orderBy('waktu', 'desc')
-            ->orderBy('id', 'desc');
+        $query->orderBy('kunjungans.tanggal', 'desc')
+            ->orderBy('kunjungans.waktu', 'desc')
+            ->orderBy('kunjungans.id', 'desc');
 
         $kunjungans = $query->get();
         $historyMap = \App\Models\Kunjungan::buildSamePlaceHistoryMap($kunjungans, auth()->user());
@@ -822,12 +842,20 @@ class AnalystExportService
             'Hasil & Capaian',
             'Evaluasi / Catatan',
             'Dokumentasi',
+            'Hadir (Scan QR)',
+            'Tidak Hadir',
+            'Persentase Kehadiran (%)',
         ];
 
         $this->setupSheetHeader($sheet, $headers, 1);
 
         $query = (new \App\Http\Controllers\EventRecapController())->buildEventQuery($params)
-            ->with(['type', 'eo', 'penanggungJawab', 'spvs', 'sales'])
+            ->with(['type', 'eo', 'penanggungJawab', 'spvs', 'sales', 'participants.prospek', 'participants.prodi'])
+            ->withCount([
+                'participants',
+                'attendedParticipants',
+                'participants as linked_prospeks_count' => fn($q) => $q->whereNotNull('prospek_id'),
+            ])
             ->orderByDesc('events.tanggal')
             ->orderByDesc('events.tanggal_mulai')
             ->orderByDesc('events.id');
@@ -835,8 +863,9 @@ class AnalystExportService
         $row = 2;
         $no = 1;
         $stringCols = [1, 4, 5];
+        $eventsCollection = $query->get();
 
-        foreach ($query->get() as $event) {
+        foreach ($eventsCollection as $event) {
             $tanggalText = $event->tanggal
                 ? Carbon::parse($event->tanggal)->format('d/m/Y')
                 : ($event->tanggal_mulai ? Carbon::parse($event->tanggal_mulai)->format('d/m/Y') : '-');
@@ -859,11 +888,14 @@ class AnalystExportService
                 $event->penanggung_jawab_label,
                 $event->tim_pelaksana_label,
                 $event->status ?: '-',
-                (int) ($event->jumlah_peserta ?? 0),
-                (int) ($event->jumlah_calon_mahasiswa ?? 0),
+                (int) $event->effective_registered_count,
+                (int) $event->effective_calon_mahasiswa_count,
                 $event->hasil_capaian ?: '-',
                 $event->evaluasi_catatan ?: ($event->deskripsi ?: '-'),
                 $event->dokumentasi ? basename($event->dokumentasi) : 'Tidak ada',
+                (int) $event->attended_count,
+                (int) $event->absent_count,
+                $event->attendance_percentage . '%',
             ];
 
             $this->writeTableRow($sheet, $row, $values, $stringCols);
@@ -871,6 +903,37 @@ class AnalystExportService
         }
 
         $this->finalizeTable($sheet, count($headers), max($row - 1, 1), 1);
+
+        // Tambahan sheet Peserta Event & Prospek Terhubung
+        $pSheet = $spreadsheet->createSheet();
+        $pSheet->setTitle('Peserta & QR Event');
+        $pHeaders = [
+            'No', 'Nama Event', 'Tanggal Event', 'Nama Peserta', 'No. WhatsApp',
+            'Asal Instansi', 'Prodi Minat', 'Status Kehadiran', 'Waktu Scan QR', 'Prospek Terhubung',
+        ];
+        $this->setupSheetHeader($pSheet, $pHeaders, 1);
+        $pRow = 2;
+        $pNo = 1;
+        foreach ($eventsCollection as $event) {
+            $evtDate = $event->tanggal ? Carbon::parse($event->tanggal)->format('d/m/Y') : '-';
+            foreach ($event->participants as $part) {
+                $this->writeTableRow($pSheet, $pRow, [
+                    $pNo++,
+                    $event->name ?: ($event->nama ?: '-'),
+                    $evtDate,
+                    $part->nama,
+                    $part->no_whatsapp ?: '-',
+                    $part->asal_instansi ?: '-',
+                    $part->prodi ? ($part->prodi->jenjang . ' ' . $part->prodi->nama) : '-',
+                    $part->status_kehadiran === \App\Models\EventParticipant::STATUS_HADIR ? 'Hadir (Scan QR)' : 'Terdaftar',
+                    $part->attended_at ? Carbon::parse($part->attended_at)->format('d/m/Y H:i') : '-',
+                    $part->prospek ? ($part->prospek->pic ?: $part->prospek->name) . ' (#' . $part->prospek->id . ')' : '-',
+                ], [1, 3, 5]);
+                $pRow++;
+            }
+        }
+        $this->finalizeTable($pSheet, count($pHeaders), max($pRow - 1, 1), 1);
+        $spreadsheet->setActiveSheetIndex(0);
     }
 
     /**
@@ -961,22 +1024,23 @@ class AnalystExportService
             $q->whereIn('prospeks.status', ['PROSPEK', 'HOT PROSPEK', 'FORMULIR', 'BERKAS', 'CLOSING', 'LUNAS', 'HANGAT', 'PANAS'])
               ->orWhereHas('followUps', function ($fq) {
                   $fq->where(function ($sq) {
-                      $sq->whereIn('hasil', ['Dijawab', 'Tertarik & Minta Brosur', 'Jadwalkan Kunjungan', 'FORMULIR'])
+                      $sq->whereIn('follow_ups.hasil', ['Dijawab', 'Tertarik & Minta Brosur', 'Jadwalkan Kunjungan', 'FORMULIR'])
                          ->orWhere(function ($ssq) {
-                             $ssq->whereNotNull('hasil')->whereNotIn('hasil', ['Tidak Dijawab', 'Belum Respon']);
+                             $ssq->whereNotNull('follow_ups.hasil')->whereNotIn('follow_ups.hasil', ['Tidak Dijawab', 'Belum Respon']);
                          });
                   });
               });
         })->count();
         $belumRespons = max(0, $totalProspek - $sudahRespons);
 
-        $formulir     = (clone $query)->whereIn('status', ['FORMULIR', 'BERKAS', 'CLOSING', 'LUNAS'])->count();
-        $lunas        = (clone $query)->where('status', 'LUNAS')->count();
-        $lost         = (clone $query)->whereIn('status', ['DINGIN', 'NO RESPON', 'CANCEL'])->count();
+        $formulir     = (clone $query)->whereIn('prospeks.status', ['FORMULIR', 'BERKAS', 'CLOSING', 'LUNAS'])->count();
+        $lunas        = (clone $query)->where('prospeks.status', 'LUNAS')->count();
+        $lost         = (clone $query)->whereIn('prospeks.status', ['DINGIN', 'NO RESPON', 'CANCEL'])->count();
 
         // Duplikat nomor WA
-        $duplicateWa = (clone $query)->whereNotNull('prospeks.whatsapp')->where('prospeks.whatsapp', '!=', '')
-            ->select('prospeks.whatsapp')->groupBy('prospeks.whatsapp')->havingRaw('COUNT(*) > 1')->count();
+        $duplicateWaSub = (clone $query)->whereNotNull('prospeks.whatsapp')->where('prospeks.whatsapp', '!=', '')
+            ->select('prospeks.whatsapp')->groupBy('prospeks.whatsapp')->havingRaw('COUNT(*) > 1');
+        $duplicateWa = \Illuminate\Support\Facades\DB::query()->fromSub($duplicateWaSub, 'dup_wa')->count();
 
         // Data belum lengkap
         $incomplete = (clone $query)->where(function ($q) {
@@ -986,16 +1050,16 @@ class AnalystExportService
 
         // Transaksi Valid
         $transaksiQuery = Transaksi::where(function ($q) {
-            $q->where('payment_status', Transaksi::STATUS_VERIFIED)
-              ->orWhereNull('payment_status');
-        });
+            $q->where('transaksis.payment_status', Transaksi::STATUS_VERIFIED)
+              ->orWhereNull('transaksis.payment_status');
+        })->whereIn('transaksis.prospek_id', (clone $query)->select('prospeks.id'));
         if (!empty($params['from_date'])) {
-            $transaksiQuery->whereDate('tanggal', '>=', $params['from_date']);
+            $transaksiQuery->whereDate('transaksis.tanggal', '>=', $params['from_date']);
         }
         if (!empty($params['to_date'])) {
-            $transaksiQuery->whereDate('tanggal', '<=', $params['to_date']);
+            $transaksiQuery->whereDate('transaksis.tanggal', '<=', $params['to_date']);
         }
-        $revenueValid = (float) $transaksiQuery->sum('nominal');
+        $revenueValid = (float) $transaksiQuery->sum('transaksis.nominal');
 
         $headers = [
             'Indikator Metrik PMB',
@@ -1070,9 +1134,9 @@ class AnalystExportService
         $stringCols = [1, 3, 5]; // ID Follow-Up, ID Prospek, No WhatsApp
 
         FollowUp::with(['prospek.prodi', 'prospek.wilayah', 'user'])
-            ->whereIn('prospek_id', $prospekIdsQuery)
-            ->orderByDesc('tanggal')
-            ->orderByDesc('id')
+            ->whereIn('follow_ups.prospek_id', $prospekIdsQuery)
+            ->orderByDesc('follow_ups.tanggal')
+            ->orderByDesc('follow_ups.id')
             ->chunk(250, function ($followUps) use ($sheet, &$row, $stringCols) {
                 foreach ($followUps as $f) {
                     $tanggal = $f->tanggal ?? $f->created_at;
@@ -1133,9 +1197,9 @@ class AnalystExportService
         $stringCols = [1, 3, 5]; // ID Log, ID Prospek, No WhatsApp
 
         ProspekTimeline::with(['prospek', 'user'])
-            ->whereIn('prospek_id', $prospekIdsQuery)
-            ->orderByDesc('time')
-            ->orderByDesc('id')
+            ->whereIn('prospek_timelines.prospek_id', $prospekIdsQuery)
+            ->orderByDesc('prospek_timelines.time')
+            ->orderByDesc('prospek_timelines.id')
             ->chunk(250, function ($timelines) use ($sheet, &$row, $stringCols) {
                 foreach ($timelines as $t) {
                     $waktu = $t->time ?? $t->created_at;
@@ -1193,7 +1257,7 @@ class AnalystExportService
         // A. Prospek Belum Di-follow-up (0 follow-up)
         $uncontactedQuery = (clone $this->buildProspekQuery($params))
             ->whereDoesntHave('followUps')
-            ->whereNotIn('status', ['DINGIN', 'NO RESPON', 'CANCEL']);
+            ->whereNotIn('prospeks.status', ['DINGIN', 'NO RESPON', 'CANCEL']);
 
         $uncontactedQuery->chunk(250, function ($prospeks) use ($sheet, &$row, $stringCols) {
             foreach ($prospeks as $p) {
@@ -1218,18 +1282,18 @@ class AnalystExportService
 
         // B. Data Kontak Duplikat (WhatsApp)
         $duplicateWhatsapps = (clone $this->buildProspekQuery($params))
-            ->whereNotNull('whatsapp')
-            ->where('whatsapp', '!=', '')
-            ->select('whatsapp')
-            ->groupBy('whatsapp')
+            ->whereNotNull('prospeks.whatsapp')
+            ->where('prospeks.whatsapp', '!=', '')
+            ->select('prospeks.whatsapp')
+            ->groupBy('prospeks.whatsapp')
             ->havingRaw('COUNT(*) > 1')
-            ->pluck('whatsapp');
+            ->pluck('prospeks.whatsapp');
 
         if ($duplicateWhatsapps->isNotEmpty()) {
             $duplicateQuery = (clone $this->buildProspekQuery($params))
-                ->whereIn('whatsapp', $duplicateWhatsapps)
-                ->orderBy('whatsapp')
-                ->orderBy('id');
+                ->whereIn('prospeks.whatsapp', $duplicateWhatsapps)
+                ->orderBy('prospeks.whatsapp')
+                ->orderBy('prospeks.id');
 
             $duplicateQuery->chunk(250, function ($prospeks) use ($sheet, &$row, $stringCols) {
                 foreach ($prospeks as $p) {
@@ -1256,9 +1320,9 @@ class AnalystExportService
         // C. Data Profil Belum Lengkap
         $incompleteQuery = (clone $this->buildProspekQuery($params))
             ->where(function ($q) {
-                $q->whereNull('prodi_id')
+                $q->whereNull('prospeks.prodi_id')
                   ->orWhere(function ($sq) {
-                      $sq->whereNull('sekolah_id')->whereNull('perusahaan_id');
+                      $sq->whereNull('prospeks.sekolah_id')->whereNull('prospeks.perusahaan_id');
                   });
             });
 
@@ -1294,14 +1358,14 @@ class AnalystExportService
         // D. Data Prospek Belum Merespons (No Respon / Butuh Intervensi Komunikasi)
         $noResponQuery = (clone $this->buildProspekQuery($params))
             ->where(function ($q) {
-                $q->where('status', 'NO RESPON')
+                $q->where('prospeks.status', 'NO RESPON')
                   ->orWhere(function ($sub) {
-                      $sub->whereIn('status', ['BARU', 'KONTAK', 'DINGIN'])
+                      $sub->whereIn('prospeks.status', ['BARU', 'KONTAK', 'DINGIN'])
                           ->whereDoesntHave('followUps', function ($fq) {
                               $fq->where(function ($sq) {
-                                  $sq->whereIn('hasil', ['Dijawab', 'Tertarik & Minta Brosur', 'Jadwalkan Kunjungan', 'FORMULIR'])
+                                  $sq->whereIn('follow_ups.hasil', ['Dijawab', 'Tertarik & Minta Brosur', 'Jadwalkan Kunjungan', 'FORMULIR'])
                                      ->orWhere(function ($ssq) {
-                                         $ssq->whereNotNull('hasil')->whereNotIn('hasil', ['Tidak Dijawab', 'Belum Respon']);
+                                         $ssq->whereNotNull('follow_ups.hasil')->whereNotIn('follow_ups.hasil', ['Tidak Dijawab', 'Belum Respon']);
                                      });
                               });
                           });
@@ -1632,10 +1696,10 @@ class AnalystExportService
                     $q->whereIn('prospeks.status', ['PROSPEK', 'HOT PROSPEK', 'FORMULIR', 'BERKAS', 'CLOSING', 'LUNAS', 'HANGAT', 'PANAS'])
                       ->orWhereHas('followUps', function ($fq) {
                           $fq->where(function ($sq) {
-                              $sq->whereIn('hasil', ['Dijawab', 'Tertarik & Minta Brosur', 'Jadwalkan Kunjungan', 'FORMULIR'])
+                              $sq->whereIn('follow_ups.hasil', ['Dijawab', 'Tertarik & Minta Brosur', 'Jadwalkan Kunjungan', 'FORMULIR'])
                                  ->orWhere(function ($ssq) {
-                                     $ssq->whereNotNull('hasil')
-                                         ->whereNotIn('hasil', ['Tidak Dijawab', 'Belum Respon']);
+                                     $ssq->whereNotNull('follow_ups.hasil')
+                                         ->whereNotIn('follow_ups.hasil', ['Tidak Dijawab', 'Belum Respon']);
                                  });
                           });
                       });
@@ -1647,10 +1711,10 @@ class AnalystExportService
                           $sub->whereIn('prospeks.status', ['BARU', 'KONTAK', 'DINGIN'])
                               ->whereDoesntHave('followUps', function ($fq) {
                                   $fq->where(function ($sq) {
-                                      $sq->whereIn('hasil', ['Dijawab', 'Tertarik & Minta Brosur', 'Jadwalkan Kunjungan', 'FORMULIR'])
+                                      $sq->whereIn('follow_ups.hasil', ['Dijawab', 'Tertarik & Minta Brosur', 'Jadwalkan Kunjungan', 'FORMULIR'])
                                          ->orWhere(function ($ssq) {
-                                             $ssq->whereNotNull('hasil')
-                                                 ->whereNotIn('hasil', ['Tidak Dijawab', 'Belum Respon']);
+                                             $ssq->whereNotNull('follow_ups.hasil')
+                                                 ->whereNotIn('follow_ups.hasil', ['Tidak Dijawab', 'Belum Respon']);
                                          });
                                   });
                               });

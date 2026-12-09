@@ -13,7 +13,7 @@
 
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 
-    <!-- Midtrans Snap.js -->
+    <!-- Payment SDK -->
     @php
         $snapJsUrl = config('services.midtrans.is_production')
             ? 'https://app.midtrans.com/snap/snap.js'
@@ -55,12 +55,12 @@
                 @if(config('services.midtrans.is_production'))
                     <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                        Secure Midtrans Live
+                        Pembayaran Online Resmi
                     </span>
                 @else
                     <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
                         <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
-                        Sandbox Mode (Uji Coba)
+                        Mode Uji Coba
                     </span>
                 @endif
             </div>
@@ -201,7 +201,7 @@
                                 <svg x-show="!isLoading" class="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
                                 </svg>
-                                <span x-text="isLoading ? 'Menghubungkan ke Midtrans...' : (currentSnapToken ? 'Lanjutkan Pembayaran (Midtrans Snap)' : 'Bayar Sekarang via Midtrans')"></span>
+                                <span x-text="isLoading ? 'Menghubungkan sistem pembayaran...' : (currentSnapToken ? 'Lanjutkan Pembayaran Online' : 'Bayar Sekarang (Pembayaran Online)')"></span>
                             </button>
 
                             <p class="text-center text-[11px] text-slate-500">
@@ -246,10 +246,10 @@
 
     <!-- Page Footer -->
     <footer class="py-6 text-center text-xs text-slate-400 border-t border-slate-200/60 bg-white">
-        <p>&copy; {{ date('Y') }} Universitas Catur Insan Cendekia (UCIC). Sistem PMB & Keuangan Terintegrasi Midtrans.</p>
+        <p>&copy; {{ date('Y') }} Universitas Catur Insan Cendekia (UCIC). Sistem PMB &amp; Pembayaran Online Resmi.</p>
     </footer>
 
-    <!-- Alpine.js Client Logic for Midtrans Snap -->
+    <!-- Alpine.js Client Logic for Online Payment -->
     <script>
         function camabaPayment(config) {
             return {
@@ -349,9 +349,9 @@
                             throw new Error('Snap Token tidak ditemukan.');
                         }
 
-                        // 2. Buka Midtrans Snap Popup
+                        // 2. Buka Popup Pembayaran Online
                         if (typeof window.snap === 'undefined') {
-                            throw new Error('Midtrans Snap SDK gagal dimuat. Pastikan koneksi internet aktif.');
+                            throw new Error('Layanan pembayaran online sedang memuat. Pastikan koneksi internet aktif.');
                         }
 
                         const self = this;

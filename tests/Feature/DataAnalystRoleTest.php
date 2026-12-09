@@ -260,13 +260,13 @@ class DataAnalystRoleTest extends TestCase
         $this->assertEquals('ID Prospek', $sheet->getCell('A1')->getValue());
         $this->assertEquals('Nama Calon Mahasiswa', $sheet->getCell('B1')->getValue());
         $this->assertEquals('No WhatsApp', $sheet->getCell('C1')->getValue());
-        $this->assertEquals('Wilayah', $sheet->getCell('K1')->getValue());
+        $this->assertEquals('Wilayah', $sheet->getCell('M1')->getValue());
 
         // Check data row
         $this->assertEquals('Calon Mahasiswa Export', $sheet->getCell('B2')->getValue());
         // Text format preserving leading zero
-        $this->assertEquals('0812999888', $sheet->getCell('C2')->getValue());
-        $this->assertEquals('Kota Cirebon', $sheet->getCell('K2')->getValue());
+        $this->assertEquals('+62812999888', $sheet->getCell('C2')->getValue());
+        $this->assertEquals('Kota Cirebon', $sheet->getCell('M2')->getValue());
 
         // Header bold check
         $this->assertTrue($sheet->getStyle('A1')->getFont()->getBold());
@@ -331,17 +331,48 @@ class DataAnalystRoleTest extends TestCase
     }
 
     /** @test */
-    public function test_data_analyst_cannot_post_to_calendar_meetings()
+    public function test_data_analyst_cannot_takeover_or_modify_eo_calendar_events()
     {
-        $response = $this->actingAs($this->analyst)->post('/calendar/meetings', [
-            'name'          => 'Rapat Analisis PMB',
-            'tanggal'       => date('Y-m-d'),
-            'waktu_mulai'   => '09:00',
-            'waktu_selesai' => '10:00',
-            'jenis'         => 'Internal',
+        $eo = User::create([
+            'name'     => 'EO User',
+            'email'    => 'eo.calendar@cic.ac.id',
+            'password' => bcrypt('password'),
+            'role'     => 'EO',
+            'status'   => 'Aktif',
         ]);
 
-        $response->assertStatus(403);
+        $eventType = \App\Models\MasterData::create([
+            'type'   => 'jenis_event',
+            'kode'   => 'EXPO',
+            'nama'   => 'Edu Expo',
+            'status' => 'Aktif',
+        ]);
+
+        $event = \App\Models\Event::create([
+            'name'          => 'Event Edu Expo',
+            'nama'          => 'Event Edu Expo',
+            'type_id'       => $eventType->id,
+            'tanggal'       => date('Y-m-d'),
+            'waktu_mulai'   => '09:00',
+            'waktu_selesai' => '12:00',
+            'lokasi'        => 'Kampus UCIC',
+            'eo_id'         => $eo->id,
+            'status'        => 'Scheduled',
+        ]);
+
+        $this->actingAs($this->analyst)
+            ->postJson(route('calendar.events.takeover', $event->id))
+            ->assertStatus(403);
+
+        $this->actingAs($this->analyst)
+            ->put(route('calendar.events.update', $event->id), [
+                'name'          => 'Diubah Analyst',
+                'tanggal'       => date('Y-m-d'),
+                'waktu_mulai'   => '09:00',
+                'waktu_selesai' => '12:00',
+                'lokasi'        => 'Kampus UCIC',
+            ])
+            ->assertStatus(403);
     }
 
     /** @test */
@@ -387,7 +418,7 @@ class DataAnalystRoleTest extends TestCase
         $this->assertEquals('Aktivitas Follow-Up', $fuSheet->getTitle());
         $this->assertEquals('ID Follow-Up', $fuSheet->getCell('A1')->getValue());
         $this->assertEquals('Calon Ekspor Lengkap', $fuSheet->getCell('D2')->getValue());
-        $this->assertEquals('0812345678', $fuSheet->getCell('E2')->getValue());
+        $this->assertEquals('+62812345678', $fuSheet->getCell('E2')->getValue());
         unlink($tempFu);
 
         // 2. Timeline export
@@ -527,7 +558,8 @@ class DataAnalystRoleTest extends TestCase
         $fnXls = \PhpOffice\PhpSpreadsheet\IOFactory::load($tempFn);
         $fnSheet = $fnXls->getActiveSheet();
         $this->assertEquals('Funnel PMB', $fnSheet->getTitle());
-        $this->assertEquals('Tahap Funnel', $fnSheet->getCell('A1')->getValue());
+        $this->assertEquals('No', $fnSheet->getCell('A1')->getValue());
+        $this->assertEquals('Tahap Funnel Standar PMB', $fnSheet->getCell('B1')->getValue());
         $this->assertTrue($fnSheet->getStyle('A1')->getFont()->getBold());
         unlink($tempFn);
 
@@ -671,15 +703,114 @@ class DataAnalystRoleTest extends TestCase
         $xls = \PhpOffice\PhpSpreadsheet\IOFactory::load($temp);
         $sheet = $xls->getActiveSheet();
 
-        // Check header columns S and T
-        $this->assertEquals('No. Registrasi', $sheet->getCell('S1')->getValue());
-        $this->assertEquals('Gelombang Pendaftaran', $sheet->getCell('T1')->getValue());
+        // Check header columns U and V
+        $this->assertEquals('No. Registrasi', $sheet->getCell('U1')->getValue());
+        $this->assertEquals('Gelombang Pendaftaran', $sheet->getCell('V1')->getValue());
 
         // Check data row values
         $this->assertEquals('Calon Gelombang Dua', $sheet->getCell('B2')->getValue());
-        $this->assertEquals('REG-2026-0099', $sheet->getCell('S2')->getValue());
-        $this->assertEquals('Gelombang 2', $sheet->getCell('T2')->getValue());
+        $this->assertEquals('REG-2026-0099', $sheet->getCell('U2')->getValue());
+        $this->assertEquals('Gelombang 2', $sheet->getCell('V2')->getValue());
 
         unlink($temp);
+    }
+
+    /** @test */
+    public function test_data_analyst_dashboard_filters_first_response_speed_and_distinct_duplicates()
+    {
+        $prodi = Prodi::create([
+            'kode'     => 'TI',
+            'nama'     => 'Teknik Informatika',
+            'jenjang'  => 'S1',
+            'fakultas' => 'FTI',
+            'status'   => 'Aktif',
+        ]);
+
+        // Two prospects with duplicate WA (Group 1: 2 rows), plus two with another duplicate WA (Group 2: 3 rows)
+        // Distinct duplicate WA numbers must be 2 (not 2 or 3 from first group)
+        foreach (['081200001111', '081200001111', '081200002222', '081200002222', '081200002222'] as $idx => $wa) {
+            $p = Prospek::create([
+                'name'           => 'Lead Dup ' . ($idx + 1),
+                'whatsapp'       => $wa,
+                'status'         => 'BARU',
+                'type'           => 'Individu',
+                'source'         => 'Sekolah',
+                'wilayah_id'     => $this->wilayah1->id,
+                'prodi_id'       => $prodi->id,
+                'kelas'          => 'Reguler',
+                'gelombang'      => 'Gelombang 1',
+                'sales_id'       => $this->sales->id,
+                'tahun_akademik' => '2026/2027',
+            ]);
+            $p->created_at = now()->subHours(10);
+            $p->saveQuietly();
+
+            if ($idx === 0) {
+                // First follow-up by Sales at +2h, second follow-up by Sales at +8h -> avg first response = 2.0h
+                $fu1 = \App\Models\FollowUp::create([
+                    'prospek_id' => $p->id,
+                    'user_id'    => $this->sales->id,
+                    'tanggal'    => now()->subHours(8),
+                    'metode'     => 'WhatsApp',
+                    'hasil'      => 'Dijawab',
+                ]);
+                $fu1->created_at = now()->subHours(8);
+                $fu1->saveQuietly();
+
+                $fu2 = \App\Models\FollowUp::create([
+                    'prospek_id' => $p->id,
+                    'user_id'    => $this->sales->id,
+                    'tanggal'    => now()->subHours(2),
+                    'metode'     => 'Telepon',
+                    'hasil'      => 'Dijawab',
+                ]);
+                $fu2->created_at = now()->subHours(2);
+                $fu2->saveQuietly();
+
+                // Follow-up by SPV must NOT be counted as Sales's own follow-up activity
+                \App\Models\FollowUp::create([
+                    'prospek_id' => $p->id,
+                    'user_id'    => $this->spv->id,
+                    'tanggal'    => now()->subHour(),
+                    'metode'     => 'Meeting',
+                    'hasil'      => 'Dijawab',
+                ]);
+            }
+        }
+
+        // Combined filter test (periode, ta, wilayah_id, prodi_id, kelas, gelombang)
+        $res = $this->actingAs($this->analyst)->getJson(route('dashboard.data-analyst', [
+            'ajax'       => '1',
+            'periode'    => 'bulan_ini',
+            'ta'         => '2026/2027',
+            'wilayah_id' => $this->wilayah1->id,
+            'prodi_id'   => $prodi->id,
+            'kelas'      => 'Reguler',
+            'gelombang'  => 'Gelombang 1',
+        ]));
+
+        $res->assertStatus(200);
+        $json = $res->json();
+        $this->assertEquals(5, $json['metrics']['totalProspekUnik']);
+        $this->assertEquals(2, $json['metrics']['duplicateWaCount']);
+
+        $salesRow = collect($json['salesList'])->firstWhere('id', $this->sales->id);
+        $this->assertNotNull($salesRow);
+        $this->assertEquals(2, $salesRow['follow_up_count']);
+        $this->assertEquals(2.0, $salesRow['avg_response_hours']);
+
+        // Ensure all export types work with active filters without SQL errors
+        foreach (['prospek', 'transaksi', 'performa_sales', 'sumber', 'sekolah', 'kunjungan', 'event', 'target', 'follow_up', 'timeline', 'kualitas_data', 'summary', 'all'] as $expType) {
+            $expRes = $this->actingAs($this->analyst)->get(route('analyst.export', [
+                'type'       => $expType,
+                'ta'         => '2026/2027',
+                'wilayah_id' => $this->wilayah1->id,
+                'prodi_id'   => $prodi->id,
+                'kelas'      => 'Reguler',
+                'gelombang'  => 'Gelombang 1',
+            ]));
+            $expRes->assertStatus(200);
+            $this->assertStringStartsWith('PK', $expRes->streamedContent());
+        }
     }
 }

@@ -158,6 +158,21 @@ class MidtransPaymentController extends Controller
 
             $paymentMethod = $request->input('payment_method', 'online');
             $isManual = in_array(strtolower($paymentMethod), ['transfer_manual', 'manual', 'bank_transfer']);
+
+            if ($isManual && !\App\Models\PaymentMethod::isMethodActive(\App\Models\PaymentMethod::CODE_BANK_TRANSFER)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Metode Transfer Bank sedang dinonaktifkan oleh Admin. Silakan pilih metode pembayaran aktif lainnya.',
+                ], 422);
+            }
+
+            if (!$isManual && !\App\Models\PaymentMethod::isMethodActive(\App\Models\PaymentMethod::CODE_ONLINE)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Metode Pembayaran Online sedang dinonaktifkan oleh Admin. Silakan pilih metode pembayaran lain yang tersedia.',
+                ], 422);
+            }
+
             $dbPaymentMethod = $isManual ? 'TRANSFER_MANUAL' : 'MIDTRANS';
 
             // Dapatkan transaksi lokal yang ada atau buat baru secara aman dan atomik

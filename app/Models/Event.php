@@ -48,6 +48,13 @@ class Event extends Model
         'takeover_at',
     ];
 
+    protected $appends = [
+        'effective_registered_count',
+        'attended_count',
+        'absent_count',
+        'attendance_percentage',
+    ];
+
     protected static function booted()
     {
         static::saving(function ($model) {
@@ -228,5 +235,80 @@ class Event extends Model
     public function kunjungans()
     {
         return $this->hasMany(Kunjungan::class, 'event_id');
+    }
+
+    public function participants()
+    {
+        return $this->hasMany(EventParticipant::class, 'event_id')
+            ->orderByDesc('attended_at')
+            ->orderByDesc('registered_at')
+            ->orderByDesc('id');
+    }
+
+    public function attendedParticipants()
+    {
+        return $this->hasMany(EventParticipant::class, 'event_id')
+            ->where('status_kehadiran', EventParticipant::STATUS_HADIR);
+    }
+
+    public function sourceProspeks()
+    {
+        return $this->hasMany(Prospek::class, 'source_event_id');
+    }
+
+    public function getEffectiveRegisteredCountAttribute(): int
+    {
+        $participantCount = array_key_exists('participants_count', $this->attributes)
+            ? (int) $this->attributes['participants_count']
+            : ($this->relationLoaded('participants') ? $this->participants->count() : $this->participants()->count());
+
+        if ($participantCount > 0) {
+            return $participantCount;
+        }
+
+        // Preserve legacy manual jumlah_peserta when no participant records exist yet
+        return (int) ($this->attributes['jumlah_peserta'] ?? 0);
+    }
+
+    public function getAttendedCountAttribute(): int
+    {
+        if (array_key_exists('attended_participants_count', $this->attributes)) {
+            return (int) $this->attributes['attended_participants_count'];
+        }
+
+        if ($this->relationLoaded('attendedParticipants')) {
+            return $this->attendedParticipants->count();
+        }
+
+        if ($this->relationLoaded('participants')) {
+            return $this->participants->where('status_kehadiran', EventParticipant::STATUS_HADIR)->count();
+        }
+
+        return $this->attendedParticipants()->count();
+    }
+
+    public function getAbsentCountAttribute(): int
+    {
+        return max(0, $this->effective_registered_count - $this->attended_count);
+    }
+
+    public function getAttendancePercentageAttribute(): float
+    {
+        $registered = $this->effective_registered_count;
+        if ($registered <= 0) {
+            return 0.0;
+        }
+
+        return round(($this->attended_count / $registered) * 100, 1);
+    }
+
+    public function getEffectiveCalonMahasiswaCountAttribute(): int
+    {
+        $manual = (int) ($this->attributes['jumlah_calon_mahasiswa'] ?? 0);
+        $linked = array_key_exists('linked_prospeks_count', $this->attributes)
+            ? (int) $this->attributes['linked_prospeks_count']
+            : $this->participants()->whereNotNull('prospek_id')->count();
+
+        return max($manual, $linked);
     }
 }

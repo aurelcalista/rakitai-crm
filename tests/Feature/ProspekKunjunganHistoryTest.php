@@ -344,16 +344,16 @@ class ProspekKunjunganHistoryTest extends TestCase
         $analystDenied->assertSee('handleBackNavigation()');
         $analystDenied->assertDontSee('Customer Service (CS)');
 
-        // Out-of-scope Sales2 cannot view or add follow-up visit to Sales1's standalone visit
-        $this->actingAs($this->sales2)->get(route('kunjungan.show', $visit1->id))->assertStatus(403);
+        // Cross-role/cross-officer: Sales2 CAN view Sales1's standalone visit for follow-up, but CANNOT update or delete it
+        $this->actingAs($this->sales2)->get(route('kunjungan.show', $visit1->id))->assertStatus(200);
         $this->actingAs($this->sales2)
-            ->post(route('kunjungan.lanjutan.store', $visit1->id), [
-                'tanggal'              => '2026-11-15',
-                'tujuan_kunjungan'     => 'Ditolak Sales2',
-                'pihak_ditemui'        => 'PIC',
-                'hasil'                => 'Hasil',
-                'status_tindak_lanjut' => 'Selesai',
+            ->put(route('kunjungan.update', $visit1->id), [
+                'tujuan_kunjungan' => 'Ubah Paksa Sales2',
+                'hasil'            => 'Diubah',
             ])
+            ->assertStatus(403);
+        $this->actingAs($this->sales2)
+            ->delete(route('kunjungan.destroy', $visit1->id))
             ->assertStatus(403);
     }
 
@@ -482,5 +482,111 @@ class ProspekKunjunganHistoryTest extends TestCase
         $this->assertEquals('Kunjungan ke-1', $aMap[$v1->nomor] ?? null);
         $this->assertEquals('Kunjungan ke-2', $aMap[$v2->nomor] ?? null);
         $this->assertEquals('Kunjungan ke-3', $aMap[$v3->nomor] ?? null);
+    }
+
+    public function test_sales_and_cs_can_view_and_follow_up_each_others_visits_preserving_creator_identity(): void
+    {
+        // Sales1 creates a standalone visit (no prospek_id)
+        $salesVisit = Kunjungan::create([
+            'nomor'                => 'KNJ-CROSS-001',
+            'tanggal'              => '2026-12-01',
+            'waktu'                => '09:00:00',
+            'sales_id'             => $this->sales1->id,
+            'user_id'              => $this->sales1->id,
+            'created_by_role'      => $this->sales1->role,
+            'jenis'                => 'Sekolah',
+            'tujuan_id'            => $this->sekolah->id,
+            'nama_institusi'       => $this->sekolah->nama,
+            'tujuan_kunjungan'     => 'Kunjungan Awal Sales',
+            'pic_name'             => 'Pak Kepsek',
+            'pihak_ditemui'        => 'Pak Kepsek',
+            'pic_whatsapp'         => '081234567890',
+            'hasil'                => 'Minat presentasi',
+            'catatan'              => 'Jadwalkan minggu depan',
+            'status'               => 'Selesai',
+            'status_tindak_lanjut' => 'Perlu Tindak Lanjut',
+        ]);
+
+        // CS can view Sales1's visit & add a follow-up visit on it
+        $this->actingAs($this->cs)->get(route('kunjungan.show', $salesVisit->id))->assertOk();
+        $this->actingAs($this->cs)->post(route('kunjungan.lanjutan.store', $salesVisit->id), [
+            'tanggal'              => '2026-12-05',
+            'tujuan_kunjungan'     => 'Tindak Lanjut CS',
+            'pihak_ditemui'        => 'Ibu BK',
+            'hasil'                => 'Siap MoU',
+            'status_tindak_lanjut' => 'Dalam Proses',
+            'catatan'              => 'CS mengonfirmasi jadwal MoU',
+        ])->assertRedirect();
+
+        $csFollowUp = Kunjungan::where('tujuan_kunjungan', 'Tindak Lanjut CS')->firstOrFail();
+        $this->assertEquals($this->cs->id, $csFollowUp->user_id);
+        $this->assertEquals('CS', $csFollowUp->created_by_role);
+
+        // Sales2 (different Sales user) can view CS's visit & add follow-up visit on CS's visit
+        $this->actingAs($this->sales2)->get(route('kunjungan.show', $csFollowUp->id))->assertOk();
+        $this->actingAs($this->sales2)->post(route('kunjungan.lanjutan.store', $csFollowUp->id), [
+            'tanggal'              => '2026-12-08',
+            'tujuan_kunjungan'     => 'Penandatanganan MoU oleh Sales2',
+            'pihak_ditemui'        => 'Kepala Sekolah',
+            'hasil'                => 'MoU ditandatangani',
+            'status_tindak_lanjut' => 'Kerja Sama Disepakati',
+            'catatan'              => 'Lanjutan dari catatan CS',
+        ])->assertRedirect();
+
+        // All 3 visits remain intact with each creator's user_id & role preserved
+        $this->assertCount(3, Kunjungan::where('tujuan_id', $this->sekolah->id)->get());
+        $sales2Visit = Kunjungan::where('tujuan_kunjungan', 'Penandatanganan MoU oleh Sales2')->firstOrFail();
+        $this->assertEquals($this->sales2->id, $sales2Visit->user_id);
+        $this->assertEquals('Sales', $sales2Visit->created_by_role);
+        $this->assertEquals('Kunjungan Awal Sales', $salesVisit->fresh()->tujuan_kunjungan);
+        $this->assertEquals('Sales', $salesVisit->fresh()->created_by_role);
+
+        // Even if CS creates a brand-new standalone visit for the same Sekolah (without prospek_id) while Sales had prospek_id,
+        // both visits group together at the same place with explicit continuation note
+        $pVisit1 = Kunjungan::create([
+            'prospek_id'           => $this->prospek->id,
+            'nomor'                => 'KNJ-SAME-001',
+            'tanggal'              => '2026-12-02',
+            'waktu'                => '08:00:00',
+            'sales_id'             => $this->sales1->id,
+            'user_id'              => $this->sales1->id,
+            'created_by_role'      => 'Sales',
+            'jenis'                => 'Sekolah',
+            'tujuan_id'            => $this->sekolah->id,
+            'nama_institusi'       => $this->sekolah->nama,
+            'tujuan_kunjungan'     => 'Kunjungan Prospek Sales',
+            'pic_name'             => 'Pak Kepsek',
+            'pihak_ditemui'        => 'Pak Kepsek',
+            'pic_whatsapp'         => '081234567890',
+            'hasil'                => 'Hasil 1',
+            'status'               => 'Selesai',
+            'status_tindak_lanjut' => 'Perlu Tindak Lanjut',
+        ]);
+        $pVisit2 = Kunjungan::create([
+            'prospek_id'           => null,
+            'nomor'                => 'KNJ-SAME-002',
+            'tanggal'              => '2026-12-04',
+            'waktu'                => '10:00:00',
+            'sales_id'             => $this->cs->id,
+            'user_id'              => $this->cs->id,
+            'created_by_role'      => 'CS',
+            'jenis'                => 'Sekolah',
+            'tujuan_id'            => $this->sekolah->id,
+            'nama_institusi'       => $this->sekolah->nama,
+            'tujuan_kunjungan'     => 'Kunjungan Ulang CS',
+            'pic_name'             => 'Ibu BK',
+            'pihak_ditemui'        => 'Ibu BK',
+            'pic_whatsapp'         => '081234567890',
+            'hasil'                => 'Hasil 2',
+            'status'               => 'Selesai',
+            'status_tindak_lanjut' => 'Dalam Proses',
+        ]);
+
+        $history = Kunjungan::getSamePlaceHistoryForVisit($pVisit2, $this->cs);
+        $this->assertTrue($history['is_different_officer']);
+        $this->assertStringContainsString('Dilanjutkan oleh', (string) $history['continuation_note']);
+        $this->assertStringContainsString('CS', (string) $history['continuation_note']);
+        $this->assertStringContainsString('Sales', (string) $history['continuation_note']);
+        $this->assertGreaterThanOrEqual(2, $history['visit_total_at_place']);
     }
 }
