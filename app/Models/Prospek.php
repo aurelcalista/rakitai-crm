@@ -848,6 +848,18 @@ class Prospek extends Model
         return $this->hasMany(EventParticipant::class, 'prospek_id');
     }
 
+    public function dokumenPersyaratan()
+    {
+        return $this->hasMany(PmbDokumenPendaftar::class, 'prospek_id');
+    }
+
+    public function dokumenLogs()
+    {
+        return $this->hasMany(PmbDokumenLog::class, 'prospek_id')
+            ->orderByDesc('created_at')
+            ->orderByDesc('id');
+    }
+
     /**
      * Get SLA status for CS Handover.
      */

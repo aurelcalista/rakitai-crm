@@ -456,6 +456,11 @@ document.addEventListener('alpine:init', () => {
             const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content;
             if (!csrfToken) return;
 
+            let lastSeenTs = this.notifications.reduce((max, n) => {
+                const ts = Number(n.created_ts || 0);
+                return ts > max ? ts : max;
+            }, 0);
+
             const checkNewNotifications = async () => {
                 try {
                     const res = await fetch('/notifications/latest', {
@@ -472,19 +477,25 @@ document.addEventListener('alpine:init', () => {
                         const newItems = data.notifications.filter(n => !existingIds.has(String(n.id)) && !n.read);
 
                         if (newItems.length > 0) {
-                            // Prepend new incoming notifications
                             this.notifications = [...newItems, ...this.notifications];
                             this.unreadCount = data.unreadCount;
 
-                            // Play chime for the first new notification!
-                            const newest = newItems[0];
-                            window.playNotificationChime(newest.type || 'info');
-
-                            // Show toast popup
-                            this.showToast(`${newest.title}: ${newest.message}`, newest.type || 'info');
+                            // Only toast & chime for genuinely newer notifications (not old unread items shifting into view)
+                            const trulyNew = newItems.filter(n => Number(n.created_ts || 0) > lastSeenTs);
+                            if (trulyNew.length > 0) {
+                                const newest = trulyNew[0];
+                                window.playNotificationChime(newest.type || 'info');
+                                this.showToast(`${newest.title}: ${newest.message}`, newest.type || 'info');
+                            }
                         } else if (typeof data.unreadCount === 'number') {
                             this.unreadCount = data.unreadCount;
                         }
+
+                        const maxReturnedTs = data.notifications.reduce((max, n) => {
+                            const ts = Number(n.created_ts || 0);
+                            return ts > max ? ts : max;
+                        }, lastSeenTs);
+                        lastSeenTs = maxReturnedTs;
                     }
                 } catch (e) {
                     // Silently fail on network disruption

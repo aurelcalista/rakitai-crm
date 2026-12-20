@@ -1446,6 +1446,15 @@ class CamabaPortalController extends Controller
 
         $type = $validated['dokumen_type'] === 'surat_keterangan' ? 'surat_pernyataan' : $validated['dokumen_type'];
         $docDef = self::DOKUMEN_PERSYARATAN[$type];
+
+        $existingDoc = \App\Models\PmbDokumenPendaftar::where('prospek_id', $prospek->id)
+            ->where('jenis_dokumen', $type)
+            ->first();
+        if ($existingDoc && $existingDoc->status === \App\Models\PmbDokumenPendaftar::STATUS_DITERIMA) {
+            return redirect()->route('pmb.akun.upload-dokumen')
+                ->with('error', "Dokumen {$docDef['title']} sudah berstatus Diterima dan tidak dapat diganti.");
+        }
+
         $file = $request->file('dokumen_file');
 
         $currentBerkas = is_array($prospek->berkas_data) ? $prospek->berkas_data : [];
@@ -1523,6 +1532,40 @@ class CamabaPortalController extends Controller
         }
 
         $prospek->save();
+
+        // Sinkronisasi ke tabel relasional pmb_dokumen_pendaftars & log dokumen
+        $dokumenRecord = \App\Models\PmbDokumenPendaftar::updateOrCreate(
+            ['prospek_id' => $prospek->id, 'jenis_dokumen' => $type],
+            [
+                'original_name'  => $file->getClientOriginalName(),
+                'stored_name'    => $safeFileName,
+                'file_path'      => $path,
+                'disk'           => 'local',
+                'mime_type'      => $file->getMimeType(),
+                'file_size'      => (int) $file->getSize(),
+                'status'         => \App\Models\PmbDokumenPendaftar::STATUS_MENUNGGU_VERIFIKASI,
+                'rejection_note' => null,
+                'uploaded_by'    => $user->id,
+                'verified_by'    => null,
+                'uploaded_at'    => now(),
+                'verified_at'    => null,
+            ]
+        );
+        \App\Models\PmbDokumenLog::create([
+            'prospek_id'    => $prospek->id,
+            'dokumen_id'    => $dokumenRecord->id,
+            'jenis_dokumen' => $type,
+            'action'        => $existingDoc ? \App\Models\PmbDokumenLog::ACTION_REPLACE : \App\Models\PmbDokumenLog::ACTION_UPLOAD,
+            'actor_id'      => $user->id,
+            'actor_role'    => $user->role,
+            'old_file_name' => $existingDoc?->original_name,
+            'new_file_name' => $dokumenRecord->original_name,
+            'old_status'    => $existingDoc?->status ?? \App\Models\PmbDokumenPendaftar::STATUS_BELUM_UPLOAD,
+            'new_status'    => \App\Models\PmbDokumenPendaftar::STATUS_MENUNGGU_VERIFIKASI,
+            'note'          => "Diunggah melalui Portal CAMABA oleh {$user->name}.",
+            'created_at'    => now(),
+        ]);
+
         // Rekam jejak di timeline pendaftar
         ProspekTimeline::create([
             'prospek_id' => $prospek->id,
@@ -1785,10 +1828,14 @@ class CamabaPortalController extends Controller
                 ->with('error', 'Dokumen belum diunggah.');
         }
 
-        // Cegah penghapusan jika dokumen sudah Disetujui
-        if (($currentBerkas[$targetKey]['status'] ?? '') === 'Disetujui') {
+        // Cegah penghapusan jika dokumen sudah Disetujui / Diterima
+        $existingDoc = \App\Models\PmbDokumenPendaftar::where('prospek_id', $prospek->id)
+            ->where('jenis_dokumen', $type)
+            ->first();
+        if (($currentBerkas[$targetKey]['status'] ?? '') === 'Disetujui'
+            || ($existingDoc && $existingDoc->status === \App\Models\PmbDokumenPendaftar::STATUS_DITERIMA)) {
             return redirect()->route('pmb.akun.upload-dokumen')
-                ->with('error', 'Dokumen yang sudah disetujui tidak dapat dihapus.');
+                ->with('error', 'Dokumen yang sudah diterima tidak dapat dihapus.');
         }
 
         if (!empty($currentBerkas[$targetKey]['file_path']) && Storage::disk('local')->exists($currentBerkas[$targetKey]['file_path'])) {
@@ -1819,6 +1866,26 @@ class CamabaPortalController extends Controller
         $prospek->berkas_data = $currentBerkas;
 
         $prospek->save();
+
+        if ($existingDoc) {
+            $oldName = $existingDoc->original_name;
+            $oldStatus = $existingDoc->status;
+            $existingDoc->delete();
+            \App\Models\PmbDokumenLog::create([
+                'prospek_id'    => $prospek->id,
+                'dokumen_id'    => null,
+                'jenis_dokumen' => $type,
+                'action'        => \App\Models\PmbDokumenLog::ACTION_DELETE,
+                'actor_id'      => $user->id,
+                'actor_role'    => $user->role,
+                'old_file_name' => $oldName,
+                'old_status'    => $oldStatus,
+                'new_status'    => \App\Models\PmbDokumenPendaftar::STATUS_BELUM_UPLOAD,
+                'note'          => "Dihapus melalui Portal CAMABA oleh {$user->name}.",
+                'created_at'    => now(),
+            ]);
+        }
+
         return redirect()->route('pmb.akun.upload-dokumen')
             ->with('success', "Dokumen {$docTitle} berhasil dihapus.");
     }

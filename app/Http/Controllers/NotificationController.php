@@ -62,14 +62,15 @@ class NotificationController extends Controller
         $unreadCount = $user->unreadNotifications()->count();
         $notifications = $rawNotifications->map(function ($notif) {
             return [
-                'id'      => $notif->id,
-                'title'   => self::cleanNotificationText($notif->data['title'] ?? 'Notifikasi Baru'),
-                'message' => self::cleanNotificationText($notif->data['message'] ?? ''),
-                'time'    => $notif->created_at->diffForHumans(),
-                'type'    => $notif->data['type'] ?? 'info',
-                'read'    => $notif->read_at !== null,
-                'link'    => $notif->data['link'] ?? $notif->data['url'] ?? '#',
-                'icon'    => '',
+                'id'         => $notif->id,
+                'title'      => self::cleanNotificationText($notif->data['title'] ?? 'Notifikasi Baru'),
+                'message'    => self::cleanNotificationText($notif->data['message'] ?? ''),
+                'time'       => $notif->created_at->diffForHumans(),
+                'created_ts' => $notif->created_at?->timestamp ?? 0,
+                'type'       => $notif->data['type'] ?? 'info',
+                'read'       => $notif->read_at !== null,
+                'link'       => $notif->data['link'] ?? $notif->data['url'] ?? '#',
+                'icon'       => '',
             ];
         });
 
