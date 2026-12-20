@@ -118,17 +118,18 @@ class AppServiceProvider extends ServiceProvider
                 }
 
                 $unreadNotifications = $user->unreadNotifications;
-                $rawNotifications = $user->notifications()->limit(20)->get();
+                $rawNotifications = $user->notifications()->latest()->limit(50)->get();
                 $notifications = $rawNotifications->map(function ($notif) {
                     return [
-                        'id'      => $notif->id,
-                        'title'   => \App\Http\Controllers\NotificationController::cleanNotificationText($notif->data['title'] ?? 'Notifikasi Baru'),
-                        'message' => \App\Http\Controllers\NotificationController::cleanNotificationText($notif->data['message'] ?? ''),
-                        'time'    => $notif->created_at->diffForHumans(),
-                        'type'    => $notif->data['type'] ?? 'info',
-                        'read'    => $notif->read_at !== null,
-                        'link'    => $notif->data['link'] ?? $notif->data['url'] ?? '#',
-                        'icon'    => '',
+                        'id'         => $notif->id,
+                        'title'      => \App\Http\Controllers\NotificationController::cleanNotificationText($notif->data['title'] ?? 'Notifikasi Baru'),
+                        'message'    => \App\Http\Controllers\NotificationController::cleanNotificationText($notif->data['message'] ?? ''),
+                        'time'       => $notif->created_at->diffForHumans(),
+                        'created_ts' => $notif->created_at?->timestamp ?? 0,
+                        'type'       => $notif->data['type'] ?? 'info',
+                        'read'       => $notif->read_at !== null,
+                        'link'       => $notif->data['link'] ?? $notif->data['url'] ?? '#',
+                        'icon'       => '',
                     ];
                 });
 

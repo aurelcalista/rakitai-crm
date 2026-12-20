@@ -35,6 +35,7 @@ class PmbPendaftarController extends Controller
             $search = trim($request->input('search'));
             $query->where(function ($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
+                  ->orWhere('pic', 'like', "%{$search}%")
                   ->orWhere('email', 'like', "%{$search}%")
                   ->orWhere('whatsapp', 'like', "%{$search}%")
                   ->orWhere('pic_phone', 'like', "%{$search}%")
@@ -169,10 +170,33 @@ class PmbPendaftarController extends Controller
 
     public function show($id): View
     {
-        $pendaftar = Prospek::with(['prodi', 'prodiPilihan2', 'sekolah', 'cs', 'transaksis', 'academicYear'])->findOrFail($id);
-        $dokumenList = CamabaPortalController::DOKUMEN_PERSYARATAN;
+        $pendaftar = Prospek::with([
+            'prodi',
+            'prodiPilihan2',
+            'sekolah',
+            'cs',
+            'transaksis',
+            'academicYear',
+            'dokumenPersyaratan.uploader',
+            'dokumenPersyaratan.verifier',
+            'dokumenLogs.actor',
+        ])->findOrFail($id);
+
+        $dokumenService = app(\App\Services\PmbDokumenService::class);
+        $dokumenList = $dokumenService->getDefinitions();
+        $dokumenMap = $pendaftar->dokumenPersyaratan->keyBy('jenis_dokumen');
+        $dokumenSummary = $dokumenService->getSummaryForProspek($pendaftar);
+        $dokumenLogs = $pendaftar->dokumenLogs->take(20);
         $tahunAkademiks = \App\Models\TahunAkademik::orderBy('nama', 'desc')->get();
-        return view('pmb.pendaftar.show', compact('pendaftar', 'dokumenList', 'tahunAkademiks'));
+
+        return view('pmb.pendaftar.show', compact(
+            'pendaftar',
+            'dokumenList',
+            'dokumenMap',
+            'dokumenSummary',
+            'dokumenLogs',
+            'tahunAkademiks'
+        ));
     }
 
     /**
@@ -180,37 +204,12 @@ class PmbPendaftarController extends Controller
      */
     public function viewDokumen(Request $request, $id, string $type)
     {
-        if ($type === 'surat_keterangan') {
-            $type = 'surat_pernyataan';
-        }
-
-        $allowedKeys = array_unique(array_merge(array_keys(CamabaPortalController::DOKUMEN_PERSYARATAN), ['surat_keterangan']));
-        if (!in_array($type, $allowedKeys)) {
-            abort(404, 'Jenis dokumen tidak valid.');
-        }
-
-        $pendaftar = Prospek::findOrFail($id);
-        $berkasData = is_array($pendaftar->berkas_data) ? $pendaftar->berkas_data : [];
-
-        if (empty($berkasData[$type]['file_path']) && $type === 'surat_pernyataan' && !empty($berkasData['surat_keterangan']['file_path'])) {
-            $type = 'surat_keterangan';
-        }
-
-        if (empty($berkasData[$type]['file_path'])) {
-            abort(404, 'Dokumen belum diunggah oleh calon mahasiswa.');
-        }
-
-        $filePath = $berkasData[$type]['file_path'];
-        if (!Storage::disk('local')->exists($filePath)) {
-            abort(404, 'File dokumen tidak ditemukan pada penyimpanan server.');
-        }
-
+        $dokumenController = app(\App\Http\Controllers\Pmb\PmbDokumenController::class);
         if ($request->boolean('download')) {
-            $downloadName = $berkasData[$type]['original_name'] ?? $berkasData[$type]['file_name'];
-            return Storage::disk('local')->download($filePath, $downloadName);
+            return $dokumenController->download($request, (int) $id, $type);
         }
 
-        return Storage::disk('local')->response($filePath);
+        return $dokumenController->preview($request, (int) $id, $type);
     }
 
     public function update(Request $request, $id)
@@ -315,6 +314,7 @@ class PmbPendaftarController extends Controller
             $search = trim($request->input('search'));
             $query->where(function ($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
+                  ->orWhere('pic', 'like', "%{$search}%")
                   ->orWhere('email', 'like', "%{$search}%")
                   ->orWhere('whatsapp', 'like', "%{$search}%")
                   ->orWhere('pic_phone', 'like', "%{$search}%")
@@ -399,7 +399,7 @@ class PmbPendaftarController extends Controller
                 fputcsv($handle, [
                     $no++,
                     $p->no_registrasi ?? '-',
-                    $p->name,
+                    $p->camaba_name,
                     $p->email ?? '-',
                     $p->whatsapp,
                     $p->prodi?->nama ?? '- Belum Pilih',

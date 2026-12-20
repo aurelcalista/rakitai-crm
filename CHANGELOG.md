@@ -39,6 +39,22 @@ Setiap kali AI / coding agent mengerjakan perubahan pada project ini, perubahan 
 
 ---
 
+## [v2.3.0] - 2026-12-20
+
+### Added
+- **Manajemen Upload Dokumen Persyaratan Calon Mahasiswa PMB (`PmbDokumenController`, `PmbDokumenService`)**:
+  - Menambahkan tabel relasional `pmb_dokumen_pendaftars` (beserta backfill otomatis dari `prospeks.berkas_data`) dan `pmb_dokumen_logs` untuk mencatat seluruh riwayat aktivitas dokumen secara permanen (`upload`, `replace`, `approve`, `reject`, `delete`) sekaligus terintegrasi ke `ProspekTimeline` (Audit Logs).
+  - Mengimplementasikan alur upload, penggantian atomik (file lama baru dihapus setelah upload baru & transaksi DB berhasil), preview modal inline (PDF & gambar), download aman melalui Laravel Storage disk `local`, serta validasi format & ukuran maksimal 2 MB di frontend dan backend.
+  - Menambahkan sistem status & verifikasi dokumen (`Belum Upload`, `Menunggu Verifikasi`, `Diterima`, `Ditolak` dengan alasan wajib) serta indikator kelengkapan otomatis berdasarkan 7 dokumen wajib yang berstatus `Diterima` (dokumen opsional `Bukti Prestasi` tidak memengaruhi persentase wajib).
+  - Menerapkan penguncian dokumen berstatus `Diterima` agar tidak dapat diganti/dihapus langsung, pembatasan hapus & pembatalan verifikasi khusus `Admin` & `HM`, serta sinkronisasi penuh dengan Portal CAMABA (`CamabaPortalController`) dan modul PMB existing.
+
+### Fixed
+- **Output Teks `git` pada Response Laravel (`config/services.php`)**: Menghapus teks `git ` sebelum tag `<?php` pada baris pertama `config/services.php` yang menyebabkan kegagalan parsing JSON saat upload dokumen dan munculnya teks `git` di halaman login/refresh.
+- **Toast Notifikasi Berulang (`AppServiceProvider`, `NotificationController`, `resources/js/app.js`)**: Menyamakan limit muatan awal notifikasi dengan endpoint polling (50 item) serta menambahkan filter `created_ts` pada `initPolling()` agar toast dan suara notifikasi hanya muncul untuk notifikasi yang benar-benar baru.
+- **Tampilan Nama Pendaftar Bertipe Sekolah/Corporate (`PmbPendaftarController`, `pmb/pendaftar/index.blade.php`, `pmb/pendaftar/show.blade.php`)**: Menggunakan accessor `camaba_name` dan `sekolah_nama` agar nama siswa/PIC tampil pada Data Pendaftar, Detail Pendaftar, pencarian, dan Export CSV (tidak lagi tertukar dengan nama sekolah/instansi).
+
+---
+
 ## [v2.2.2] - 2026-12-09
 
 ### Improved
