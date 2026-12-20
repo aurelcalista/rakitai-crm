@@ -19,7 +19,7 @@
     $midtransClientKey = (string) config('services.midtrans.client_key');
 @endphp
 
-<x-app-layout :title="'Detail Pendaftar - ' . $pendaftar->name . ' - PMB UCIC'">
+<x-app-layout :title="'Detail Pendaftar - ' . $pendaftar->camaba_name . ' - PMB UCIC'">
     <div class="space-y-6" x-data="{
         editModalOpen: false,
         resetModalOpen: false,
@@ -171,7 +171,7 @@
         <div class="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs">
             <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
-                    <h1 class="text-2xl font-bold text-slate-800 tracking-tight">{{ $pendaftar->name }}</h1>
+                    <h1 class="text-2xl font-bold text-slate-800 tracking-tight">{{ $pendaftar->camaba_name }}</h1>
                     <p class="text-slate-500 text-sm mt-0.5">{{ $pendaftar->email ?: ($pendaftar->whatsapp . '@pmb.cic.ac.id') }}</p>
 
                     <div class="mt-2.5">
@@ -337,7 +337,7 @@
                         </div>
                         <div>
                             <span class="text-slate-400 block text-[11px]">Asal Sekolah:</span>
-                            <span class="font-medium text-slate-700">{{ $pendaftar->sekolah?->nama ?? $pendaftar->school_name ?? '-' }}</span>
+                            <span class="font-medium text-slate-700">{{ $pendaftar->sekolah_nama }}</span>
                         </div>
                         <div class="col-span-2 pt-2 border-t border-slate-50 flex items-center justify-between">
                             <span class="text-slate-400 text-[11px]">Jalur Referral / Agent:</span>

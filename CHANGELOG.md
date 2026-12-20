@@ -51,6 +51,7 @@ Setiap kali AI / coding agent mengerjakan perubahan pada project ini, perubahan 
 ### Fixed
 - **Output Teks `git` pada Response Laravel (`config/services.php`)**: Menghapus teks `git ` sebelum tag `<?php` pada baris pertama `config/services.php` yang menyebabkan kegagalan parsing JSON saat upload dokumen dan munculnya teks `git` di halaman login/refresh.
 - **Toast Notifikasi Berulang (`AppServiceProvider`, `NotificationController`, `resources/js/app.js`)**: Menyamakan limit muatan awal notifikasi dengan endpoint polling (50 item) serta menambahkan filter `created_ts` pada `initPolling()` agar toast dan suara notifikasi hanya muncul untuk notifikasi yang benar-benar baru.
+- **Tampilan Nama Pendaftar Bertipe Sekolah/Corporate (`PmbPendaftarController`, `pmb/pendaftar/index.blade.php`, `pmb/pendaftar/show.blade.php`)**: Menggunakan accessor `camaba_name` dan `sekolah_nama` agar nama siswa/PIC tampil pada Data Pendaftar, Detail Pendaftar, pencarian, dan Export CSV (tidak lagi tertukar dengan nama sekolah/instansi).
 
 ---
 

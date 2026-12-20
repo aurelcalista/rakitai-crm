@@ -35,6 +35,7 @@ class PmbPendaftarController extends Controller
             $search = trim($request->input('search'));
             $query->where(function ($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
+                  ->orWhere('pic', 'like', "%{$search}%")
                   ->orWhere('email', 'like', "%{$search}%")
                   ->orWhere('whatsapp', 'like', "%{$search}%")
                   ->orWhere('pic_phone', 'like', "%{$search}%")
@@ -313,6 +314,7 @@ class PmbPendaftarController extends Controller
             $search = trim($request->input('search'));
             $query->where(function ($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
+                  ->orWhere('pic', 'like', "%{$search}%")
                   ->orWhere('email', 'like', "%{$search}%")
                   ->orWhere('whatsapp', 'like', "%{$search}%")
                   ->orWhere('pic_phone', 'like', "%{$search}%")
@@ -397,7 +399,7 @@ class PmbPendaftarController extends Controller
                 fputcsv($handle, [
                     $no++,
                     $p->no_registrasi ?? '-',
-                    $p->name,
+                    $p->camaba_name,
                     $p->email ?? '-',
                     $p->whatsapp,
                     $p->prodi?->nama ?? '- Belum Pilih',

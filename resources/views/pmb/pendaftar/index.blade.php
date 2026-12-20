@@ -326,14 +326,14 @@
                                 <td class="py-4 px-4">
                                     <div class="flex items-center gap-2.5">
                                         <div class="w-8 h-8 rounded-xl bg-slate-100 text-slate-700 font-bold flex items-center justify-center shrink-0 text-xs border border-blue-200">
-                                            {{ strtoupper(substr($p->name, 0, 2)) }}
+                                            {{ strtoupper(substr($p->camaba_name, 0, 2)) }}
                                         </div>
                                         <div class="min-w-0">
                                             <a href="{{ route('pmb.pendaftar.show', $p->id) }}" class="font-bold text-slate-900 hover:text-blue-600 transition truncate block leading-snug">
-                                                {{ $p->name }}
+                                                {{ $p->camaba_name }}
                                             </a>
                                             <div class="text-[11px] text-slate-400 mt-0.5 truncate">
-                                                {{ $p->email ?: '-' }}
+                                                {{ $p->email ?: ($p->sekolah_nama !== '-' ? $p->sekolah_nama : '-') }}
                                             </div>
                                             <div class="flex flex-wrap items-center gap-1.5 mt-1.5">
                                                 @if(!empty($p->agent))
@@ -516,7 +516,7 @@
                                         @if(in_array($userRole, ['admin', 'hm']))
                                         <button 
                                             type="button"
-                                            @click="openDelete({{ $p->id }}, '{{ addslashes($p->name) }}')"
+                                            @click="openDelete({{ $p->id }}, '{{ addslashes($p->camaba_name) }}')"
                                             class="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white flex items-center justify-center transition border border-rose-200 cursor-pointer shadow-2xs"
                                             title="Hapus Pendaftar"
                                         >
