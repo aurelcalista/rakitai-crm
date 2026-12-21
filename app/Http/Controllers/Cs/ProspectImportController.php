@@ -77,6 +77,8 @@ class ProspectImportController extends Controller
 
         $request->validate([
             'token'             => 'required|string',
+            'import_mode'       => 'nullable|in:general,pmb',
+            'create_pmb_user'   => 'nullable|boolean',
             'mapping'           => 'nullable|array',
             'on_duplicate'      => 'nullable|in:skip,update,import_all',
             'import_incomplete' => 'nullable|in:skip,import_valid_name',

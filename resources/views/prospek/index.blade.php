@@ -232,11 +232,22 @@
                     <span>Unduh Spreadsheet</span>
                 </a>
 
-                {{-- Import Massal Data Prospek Spreadsheet (Khusus CS & Admin) --}}
+                {{-- Import Massal Data Prospek Spreadsheet & CSV PMB (Khusus CS & Admin) --}}
                 @if(in_array(strtolower(auth()->user()->role ?? ''), ['cs', 'admin']))
                 <button 
                     type="button" 
-                    @click="modalImportProspek = true"
+                    @click="$dispatch('open-import-modal', { mode: 'pmb' }); modalImportProspek = true"
+                    class="px-3.5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 active:bg-teal-800 text-white text-xs sm:text-sm font-semibold shadow-xs transition flex items-center gap-2 cursor-pointer"
+                    title="Import Data Pendaftar dari CSV Database PMB ke Tabel Users & Prospeks"
+                >
+                    <svg class="w-4 h-4 text-teal-100" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                    </svg>
+                    <span>Import CSV PMB</span>
+                </button>
+                <button 
+                    type="button" 
+                    @click="$dispatch('open-import-modal', { mode: 'general' }); modalImportProspek = true"
                     class="px-3.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white text-xs sm:text-sm font-semibold shadow-xs transition flex items-center gap-2 cursor-pointer"
                     title="Import Massal Prospek dari Google Sheets / Excel (.xlsx, .csv)"
                 >

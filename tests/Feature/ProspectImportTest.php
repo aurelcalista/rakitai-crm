@@ -389,4 +389,202 @@ class ProspectImportTest extends TestCase
         $viewRes->assertSee('Alif Kurniawan');
         $viewRes->assertSee('Bella Safitri');
     }
+
+    public function test_pmb_csv_export_and_import_creates_users_and_prospeks_with_pmb_only_type_setting()
+    {
+        // Create an Admin/CS-viewable PMB applicant to export
+        $sekolah = Sekolah::create(['kode' => 'SCH-TEST-01', 'nama' => 'SMAN 1 CIREBON', 'status' => 'Aktif']);
+        $dkv = Prodi::where('kode', 'DKV')->first();
+        $s2 = Prodi::where('kode', 'S2-MNJ')->first();
+
+        Prospek::create([
+            'name'               => 'Nadia Putri',
+            'pic'                => 'Nadia Putri',
+            'email'              => 'nadia@example.com',
+            'whatsapp'           => '+6281222333444',
+            'pic_phone'          => '+6281222333444',
+            'no_registrasi'      => 'PMB-2026-0099',
+            'type'               => 'Individu',
+            'status'             => 'FORMULIR',
+            'stage_number'       => 5,
+            'sekolah_id'         => $sekolah->id,
+            'prodi_id'           => $dkv->id,
+            'prodi_pilihan_2_id' => $s2->id,
+            'tahun_akademik'     => '2026/2027',
+            'gelombang'          => 'Gelombang 1 - 2026/2027',
+            'agent'              => 'AG001',
+            'status_formulir'    => 'Sudah Isi',
+            'status_berkas'      => 'Sudah Upload',
+            'status_ujian'       => 'Sudah Mengerjakan',
+        ]);
+
+        // 1. Export CSV from PMB
+        $exportRes = $this->actingAs($this->csUser)->get(route('pmb.pendaftar.export'));
+        $exportRes->assertOk();
+        $csvOut = $exportRes->streamedContent();
+        $this->assertStringContainsString('Asal Sekolah', $csvOut);
+        $this->assertStringContainsString('PMB-2026-0099', $csvOut);
+        $this->assertStringContainsString('SMAN 1 CIREBON', $csvOut);
+
+        // 2. Import fresh PMB CSV into CRM (should detect PMB format and create both User + Prospek)
+        $pmbCsv = implode("\n", [
+            'No,No Registrasi,Nama Lengkap,Email,No HP / WhatsApp,Asal Sekolah,Program Studi Pilihan 1,Program Studi Pilihan 2,Tahun Akademik,Gelombang,Agent / Referral,Status Formulir,Status Berkas,Status Ujian,Nilai Ujian,Tanggal Ujian,Tanggal Daftar',
+            '1,PMB-2026-0101,Rizky Pratama,rizky.pmb@example.com,081355566677,SMAN 1 CIREBON,DKV,S2 Manajemen (Tanpa Tesis),2026/2027,Gelombang 1 - 2026/2027,AG007,Sudah Isi,Pending,Belum Mengerjakan,-,-,21 Dec 2026',
+            '2,PMB-2026-0102,Sinta Dewi,-,081355566688,SMKN 1 KEDAWUNG,DKV,-,2026/2027,Gelombang 2,Tanpa Agent,Belum Isi,Belum Upload,Belum Mengerjakan,-,-,21 Dec 2026',
+        ]);
+
+        $file = UploadedFile::fake()->createWithContent('Data_Pendaftar_PMB.csv', $pmbCsv);
+
+        $previewRes = $this->actingAs($this->csUser)->postJson(route('cs.prospek.import.preview'), [
+            'file' => $file,
+        ]);
+        $previewRes->assertOk()
+            ->assertJsonPath('data.is_pmb_csv', true)
+            ->assertJsonPath('data.total_rows', 2)
+            ->assertJsonPath('data.valid_count', 2);
+
+        $token = $previewRes->json('data.token');
+
+        // Process with PMB mode and explicit Corporate type (must NOT be overridden by Asal Sekolah!)
+        $procRes = $this->actingAs($this->csUser)->postJson(route('cs.prospek.import.process'), [
+            'token'           => $token,
+            'import_mode'     => 'pmb',
+            'create_pmb_user' => true,
+            'default_type'    => 'Corporate',
+            'default_status'  => 'FORMULIR',
+            'default_source'  => 'Import CSV PMB',
+        ]);
+
+        $procRes->assertOk()
+            ->assertJsonPath('data.imported_count', 2)
+            ->assertJsonPath('data.users_created_count', 2);
+
+        // Verify User + Prospek row 1
+        $user1 = User::where('email', 'rizky.pmb@example.com')->where('role', 'Camaba')->first();
+        $this->assertNotNull($user1);
+        $this->assertEquals('+6281355566677', $user1->phone);
+        $this->assertEquals('AG007', $user1->agent);
+
+        $prospek1 = Prospek::where('no_registrasi', 'PMB-2026-0101')->first();
+        $this->assertNotNull($prospek1);
+        $this->assertEquals($user1->id, $prospek1->user_id);
+        $this->assertEquals('Corporate', $prospek1->type);
+        $this->assertEquals('FORMULIR', $prospek1->status);
+        $this->assertEquals('Sudah Isi', $prospek1->status_formulir);
+        $this->assertEquals('Pending', $prospek1->status_berkas);
+        $this->assertEquals($dkv->id, $prospek1->prodi_id);
+        $this->assertEquals($s2->id, $prospek1->prodi_pilihan_2_id);
+        $this->assertEquals($sekolah->id, $prospek1->sekolah_id);
+
+        // Verify User + Prospek row 2 (fallback email generated when email is '-')
+        $prospek2 = Prospek::where('no_registrasi', 'PMB-2026-0102')->first();
+        $this->assertNotNull($prospek2);
+        $this->assertNotNull($prospek2->user_id);
+        $this->assertEquals('Corporate', $prospek2->type);
+        $this->assertNull($prospek2->agent);
+
+        $user2 = User::find($prospek2->user_id);
+        $this->assertNotNull($user2);
+        $this->assertEquals('Camaba', $user2->role);
+
+        // Verify button visibility in menu Data Prospek
+        $indexRes = $this->actingAs($this->csUser)->get(route('prospek.index'));
+        $indexRes->assertOk()->assertSee('Import CSV PMB');
+
+        $salesIndexRes = $this->actingAs($this->salesUser)->get(route('prospek.index'));
+        $salesIndexRes->assertOk()
+            ->assertDontSee("mode: 'pmb'", false)
+            ->assertDontSee('open-import-modal')
+            ->assertDontSee('Import Massal Data Prospek');
+    }
+
+    public function test_general_import_ignores_pmb_type_setting_and_does_not_create_users()
+    {
+        $csv = "Nama Leads,Phone,Email\nAndi General,081377788899,andi.gen@example.com\n";
+        $file = UploadedFile::fake()->createWithContent('general.csv', $csv);
+
+        $previewRes = $this->actingAs($this->csUser)->postJson(route('cs.prospek.import.preview'), [
+            'file' => $file,
+        ]);
+        $previewRes->assertOk()->assertJsonPath('data.is_pmb_csv', false);
+
+        $procRes = $this->actingAs($this->csUser)->postJson(route('cs.prospek.import.process'), [
+            'token'        => $previewRes->json('data.token'),
+            'import_mode'  => 'general',
+            'default_type' => 'Corporate', // Should be ignored in general mode
+        ]);
+
+        $procRes->assertOk()
+            ->assertJsonPath('data.imported_count', 1)
+            ->assertJsonPath('data.users_created_count', 0);
+
+        $prospek = Prospek::where('whatsapp', '+6281377788899')->first();
+        $this->assertNotNull($prospek);
+        $this->assertEquals('Individu', $prospek->type);
+        $this->assertNull($prospek->user_id);
+        $this->assertNull(User::where('email', 'andi.gen@example.com')->first());
+    }
+
+    public function test_pmb_users_table_csv_drops_minat_columns_maps_users_and_prospeks_and_nulls_missing_fields()
+    {
+        $hashedPass = \Illuminate\Support\Facades\Hash::make('RahasiaPmb123');
+        $csv = implode("\n", [
+            'id,"name","email","no_hp","asal_sekolah","email_verified_at","password","role","minat_kuliah","minat_miniclass","agent","status","remember_token","created_at","updated_at"',
+            '99,"Budi PMB","budi.pmb@example.com","081244556677","SMAN 1 CIREBON","2026-12-01 10:00:00","' . $hashedPass . '","camaba","ya","tidak","AG99","Aktif","tok123","2026-12-01 10:00:00","2026-12-01 10:00:00"',
+        ]);
+
+        $file = UploadedFile::fake()->createWithContent('users_pmb.csv', $csv);
+
+        $previewRes = $this->actingAs($this->csUser)->postJson(route('cs.prospek.import.preview'), [
+            'file' => $file,
+        ]);
+        $previewRes->assertOk()
+            ->assertJsonPath('data.is_pmb_csv', true)
+            ->assertJsonPath('data.valid_count', 1);
+
+        $headers = collect($previewRes->json('data.headers'))->keyBy('header');
+        $this->assertEquals('ignore', $headers['id']['target_field']);
+        $this->assertEquals('ignore', $headers['minat_kuliah']['target_field']);
+        $this->assertEquals('ignore', $headers['minat_miniclass']['target_field']);
+        $this->assertEquals('ignore', $headers['remember_token']['target_field']);
+        $this->assertEquals('user_status', $headers['status']['target_field']);
+
+        $procRes = $this->actingAs($this->csUser)->postJson(route('cs.prospek.import.process'), [
+            'token'           => $previewRes->json('data.token'),
+            'import_mode'     => 'pmb',
+            'create_pmb_user' => true,
+            'default_type'    => 'Individu',
+            'default_status'  => 'FORMULIR',
+        ]);
+        $procRes->assertOk()
+            ->assertJsonPath('data.imported_count', 1)
+            ->assertJsonPath('data.users_created_count', 1);
+
+        // Verify User table (data pendaftar akun)
+        $user = User::where('email', 'budi.pmb@example.com')->where('role', 'Camaba')->first();
+        $this->assertNotNull($user);
+        $this->assertEquals('Budi PMB', $user->name);
+        $this->assertEquals('+6281244556677', $user->phone);
+        $this->assertEquals('AG99', $user->agent);
+        $this->assertEquals('Aktif', $user->status);
+        $this->assertEquals($hashedPass, $user->password);
+        $this->assertNotNull($user->email_verified_at);
+
+        // Verify Prospek table (Data Prospek & Data Pendaftar)
+        $prospek = Prospek::where('user_id', $user->id)->first();
+        $this->assertNotNull($prospek);
+        $this->assertEquals('Individu', $prospek->type);
+        $this->assertEquals('FORMULIR', $prospek->status); // NOT overwritten by user's 'Aktif'
+        $this->assertEquals('AG99', $prospek->agent);
+        $this->assertNotNull($prospek->sekolah_id);
+        // Empty CRM fields not in CSV should remain null
+        $this->assertNull($prospek->no_registrasi);
+        $this->assertNull($prospek->prodi_id);
+        $this->assertNull($prospek->prodi_pilihan_2_id);
+        $this->assertNull($prospek->gelombang);
+        $this->assertNull($prospek->category);
+        $this->assertNull($prospek->wa_ortu);
+        $this->assertNull($prospek->asal_kelas);
+        $this->assertNull($prospek->notes); // minat_kuliah & minat_miniclass completely dropped
+    }
 }
