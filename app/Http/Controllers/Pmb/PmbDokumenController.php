@@ -59,7 +59,7 @@ class PmbDokumenController extends Controller
             );
 
             $def = $this->dokumenService->getDefinition($normalizedType);
-            $message = "Dokumen {$def['title']} berhasil diunggah dan menunggu verifikasi.";
+            $message = "Dokumen {$def['title']} berhasil diunggah.";
 
             if ($request->expectsJson()) {
                 return response()->json([
@@ -101,68 +101,6 @@ class PmbDokumenController extends Controller
     public function download(Request $request, int $id, string $type)
     {
         return $this->serveFile($id, $type, true);
-    }
-
-    /**
-     * Verify (approve or reject) an uploaded document.
-     */
-    public function verify(Request $request, int $id, string $type): JsonResponse|RedirectResponse
-    {
-        $pendaftar = Prospek::findOrFail($id);
-        $normalizedType = $this->dokumenService->normalizeType($type);
-
-        if (!$this->dokumenService->isAllowedType($normalizedType)) {
-            return $this->errorResponse($request, 'Jenis dokumen tidak valid.', 404);
-        }
-
-        try {
-            $validated = $request->validate([
-                'status'         => ['required', 'string', 'in:diterima,ditolak'],
-                'rejection_note' => ['required_if:status,ditolak', 'nullable', 'string', 'max:1000'],
-            ], [
-                'status.required'            => 'Keputusan verifikasi wajib dipilih.',
-                'status.in'                  => 'Keputusan verifikasi tidak valid.',
-                'rejection_note.required_if' => 'Alasan penolakan wajib diisi jika dokumen ditolak.',
-                'rejection_note.max'         => 'Alasan penolakan maksimal 1000 karakter.',
-            ]);
-
-            $dokumen = $this->dokumenService->verify(
-                $pendaftar,
-                $normalizedType,
-                $validated['status'],
-                $request->user(),
-                $validated['rejection_note'] ?? null
-            );
-
-            $def = $this->dokumenService->getDefinition($normalizedType);
-            $message = $validated['status'] === PmbDokumenPendaftar::STATUS_DITERIMA
-                ? "Dokumen {$def['title']} berhasil diterima."
-                : "Dokumen {$def['title']} ditolak dengan catatan.";
-
-            if ($request->expectsJson()) {
-                return response()->json([
-                    'success' => true,
-                    'message' => $message,
-                    'dokumen' => $dokumen,
-                ]);
-            }
-
-            return redirect()->back()->with('success', $message);
-        } catch (ValidationException $e) {
-            if ($request->expectsJson()) {
-                return response()->json([
-                    'success' => false,
-                    'message' => collect($e->errors())->flatten()->first() ?? 'Validasi gagal.',
-                    'errors'  => $e->errors(),
-                ], 422);
-            }
-            throw $e;
-        } catch (HttpExceptionInterface $e) {
-            return $this->errorResponse($request, $e->getMessage(), $e->getStatusCode());
-        } catch (\Throwable $e) {
-            report($e);
-            return $this->errorResponse($request, 'Terjadi kesalahan saat memverifikasi dokumen.', 500);
-        }
     }
 
     /**

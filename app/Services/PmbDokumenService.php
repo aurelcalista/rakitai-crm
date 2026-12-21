@@ -55,10 +55,6 @@ class PmbDokumenService
             ->where('jenis_dokumen', $type)
             ->first();
 
-        if ($existing && $existing->status === PmbDokumenPendaftar::STATUS_DITERIMA) {
-            throw new HttpException(422, 'Dokumen yang sudah berstatus Diterima terkunci dan tidak dapat diganti langsung.');
-        }
-
         $disk = 'local';
         $extension = strtolower($file->getClientOriginalExtension() ?: ($type === 'pas_foto' ? 'jpg' : 'pdf'));
         $prefix = $def['file_name_prefix'] ?? Str::studly($type);
@@ -109,7 +105,7 @@ class PmbDokumenService
                         'disk'           => $disk,
                         'mime_type'      => $file->getMimeType() ?: $file->getClientMimeType(),
                         'file_size'      => (int) $file->getSize(),
-                        'status'         => PmbDokumenPendaftar::STATUS_MENUNGGU_VERIFIKASI,
+                        'status'         => PmbDokumenPendaftar::STATUS_SUDAH_UPLOAD,
                         'rejection_note' => null,
                         'uploaded_by'    => $actor->id,
                         'verified_by'    => null,
@@ -130,7 +126,7 @@ class PmbDokumenService
                     'old_file_name' => $oldFileName,
                     'new_file_name' => $dokumen->original_name,
                     'old_status'    => $oldStatus ?? PmbDokumenPendaftar::STATUS_BELUM_UPLOAD,
-                    'new_status'    => PmbDokumenPendaftar::STATUS_MENUNGGU_VERIFIKASI,
+                    'new_status'    => PmbDokumenPendaftar::STATUS_SUDAH_UPLOAD,
                     'note'          => $isReplace
                         ? "Dokumen diganti oleh {$actor->name} ({$actor->role})."
                         : "Dokumen diunggah oleh {$actor->name} ({$actor->role}).",
@@ -143,7 +139,7 @@ class PmbDokumenService
                     'prospek_id' => $prospek->id,
                     'user_id'    => $actor->id,
                     'title'      => ($isReplace ? 'Ganti Dokumen: ' : 'Upload Dokumen: ') . $def['title'],
-                    'notes'      => "{$actor->name} ({$actor->role}) " . ($isReplace ? 'mengganti' : 'mengunggah') . " dokumen {$def['title']} ({$dokumen->original_name}). Status: Menunggu Verifikasi.",
+                    'notes'      => "{$actor->name} ({$actor->role}) " . ($isReplace ? 'mengganti' : 'mengunggah') . " dokumen {$def['title']} ({$dokumen->original_name}). Status: Sudah Upload.",
                     'time'       => now(),
                 ]);
 
@@ -165,97 +161,7 @@ class PmbDokumenService
     }
 
     /**
-     * Verify (approve or reject) a document.
-     * Reverting an already-accepted document is restricted to Admin and HM.
-     */
-    public function verify(
-        Prospek $prospek,
-        string $type,
-        string $decision,
-        User $actor,
-        ?string $rejectionNote = null
-    ): PmbDokumenPendaftar {
-        $type = $this->normalizeType($type);
-        $def = $this->getDefinition($type);
-        if (!$def) {
-            throw new HttpException(404, 'Jenis dokumen tidak valid.');
-        }
-
-        if (!in_array($decision, [PmbDokumenPendaftar::STATUS_DITERIMA, PmbDokumenPendaftar::STATUS_DITOLAK], true)) {
-            throw new HttpException(422, 'Status verifikasi tidak valid.');
-        }
-
-        $dokumen = PmbDokumenPendaftar::where('prospek_id', $prospek->id)
-            ->where('jenis_dokumen', $type)
-            ->first();
-
-        if (!$dokumen) {
-            throw new HttpException(404, 'Dokumen belum diunggah.');
-        }
-
-        $actorRole = strtolower((string) $actor->role);
-        if ($dokumen->status === PmbDokumenPendaftar::STATUS_DITERIMA && $decision === PmbDokumenPendaftar::STATUS_DITOLAK) {
-            if (!in_array($actorRole, ['admin', 'hm'], true)) {
-                throw new HttpException(403, 'Hanya Admin atau Head Manager yang dapat membatalkan verifikasi dokumen yang sudah diterima.');
-            }
-        }
-
-        $cleanNote = $decision === PmbDokumenPendaftar::STATUS_DITOLAK ? trim((string) $rejectionNote) : null;
-        if ($decision === PmbDokumenPendaftar::STATUS_DITOLAK && $cleanNote === '') {
-            throw new HttpException(422, 'Alasan penolakan wajib diisi.');
-        }
-
-        return DB::transaction(function () use ($prospek, $type, $def, $dokumen, $decision, $actor, $cleanNote) {
-            $oldStatus = $dokumen->status;
-
-            $dokumen->status = $decision;
-            $dokumen->rejection_note = $cleanNote;
-            $dokumen->verified_by = $actor->id;
-            $dokumen->verified_at = now();
-            $dokumen->save();
-
-            $action = $decision === PmbDokumenPendaftar::STATUS_DITERIMA
-                ? PmbDokumenLog::ACTION_APPROVE
-                : PmbDokumenLog::ACTION_REJECT;
-
-            $noteText = $decision === PmbDokumenPendaftar::STATUS_DITERIMA
-                ? "Dokumen diterima oleh {$actor->name} ({$actor->role})."
-                : $cleanNote;
-
-            PmbDokumenLog::create([
-                'prospek_id'    => $prospek->id,
-                'dokumen_id'    => $dokumen->id,
-                'jenis_dokumen' => $type,
-                'action'        => $action,
-                'actor_id'      => $actor->id,
-                'actor_role'    => $actor->role,
-                'old_file_name' => $dokumen->original_name,
-                'new_file_name' => $dokumen->original_name,
-                'old_status'    => $oldStatus,
-                'new_status'    => $decision,
-                'note'          => $noteText,
-                'created_at'    => now(),
-            ]);
-
-            $this->syncProspekBerkasSummary($prospek);
-
-            $statusLabel = PmbDokumenPendaftar::STATUS_LABELS[$decision] ?? $decision;
-            ProspekTimeline::create([
-                'prospek_id' => $prospek->id,
-                'user_id'    => $actor->id,
-                'title'      => "Verifikasi Dokumen ({$statusLabel}): {$def['title']}",
-                'notes'      => $decision === PmbDokumenPendaftar::STATUS_DITERIMA
-                    ? "{$actor->name} ({$actor->role}) menerima dokumen {$def['title']}."
-                    : "{$actor->name} ({$actor->role}) menolak dokumen {$def['title']}. Alasan: {$cleanNote}",
-                'time'       => now(),
-            ]);
-
-            return $dokumen->fresh(['uploader', 'verifier']);
-        });
-    }
-
-    /**
-     * Delete a document (restricted to Admin and HM, and not allowed if already accepted).
+     * Delete a document (restricted to Admin and HM).
      */
     public function delete(Prospek $prospek, string $type, User $actor): void
     {
@@ -276,10 +182,6 @@ class PmbDokumenService
 
         if (!$dokumen) {
             throw new HttpException(404, 'Dokumen tidak ditemukan.');
-        }
-
-        if ($dokumen->status === PmbDokumenPendaftar::STATUS_DITERIMA) {
-            throw new HttpException(422, 'Dokumen yang sudah berstatus Diterima tidak dapat dihapus.');
         }
 
         $oldPath = $dokumen->file_path;
@@ -380,46 +282,25 @@ class PmbDokumenService
         $mandatoryDefs = array_filter($definitions, fn($d) => empty($d['is_optional']));
         $totalMandatory = count($mandatoryDefs);
 
-        $acceptedMandatory = 0;
         $uploadedMandatory = 0;
-        $waitingMandatory = 0;
-        $rejectedMandatory = 0;
         $notUploadedMandatory = 0;
 
         foreach ($mandatoryDefs as $key => $def) {
-            $doc = $docs->get($key);
-            if (!$doc) {
-                $notUploadedMandatory++;
-                continue;
-            }
-            $uploadedMandatory++;
-            if ($doc->status === PmbDokumenPendaftar::STATUS_DITERIMA) {
-                $acceptedMandatory++;
-            } elseif ($doc->status === PmbDokumenPendaftar::STATUS_DITOLAK) {
-                $rejectedMandatory++;
+            if ($docs->has($key)) {
+                $uploadedMandatory++;
             } else {
-                $waitingMandatory++;
+                $notUploadedMandatory++;
             }
         }
 
-        $waitingAll = $docs->where('status', PmbDokumenPendaftar::STATUS_MENUNGGU_VERIFIKASI)->count();
-        $acceptedAll = $docs->where('status', PmbDokumenPendaftar::STATUS_DITERIMA)->count();
-        $rejectedAll = $docs->where('status', PmbDokumenPendaftar::STATUS_DITOLAK)->count();
-
         $progressPercent = $totalMandatory > 0
-            ? (int) min(100, round(($acceptedMandatory / $totalMandatory) * 100))
+            ? (int) min(100, round(($uploadedMandatory / $totalMandatory) * 100))
             : 0;
 
         return [
             'total_mandatory'        => $totalMandatory,
-            'accepted_mandatory'     => $acceptedMandatory,
             'uploaded_mandatory'     => $uploadedMandatory,
-            'waiting_mandatory'      => $waitingMandatory,
-            'rejected_mandatory'     => $rejectedMandatory,
             'not_uploaded_mandatory' => $notUploadedMandatory,
-            'waiting_all'            => $waitingAll,
-            'accepted_all'           => $acceptedAll,
-            'rejected_all'           => $rejectedAll,
             'total_uploaded_all'     => $docs->count(),
             'progress_percent'       => $progressPercent,
         ];

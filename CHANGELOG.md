@@ -39,6 +39,17 @@ Setiap kali AI / coding agent mengerjakan perubahan pada project ini, perubahan 
 
 ---
 
+## [v2.3.1] - 2026-12-21
+
+### Improved
+- **Penyederhanaan Alur Upload Dokumen PMB (`PmbDokumenService`, `PmbDokumenController`, `pmb/pendaftar/show.blade.php`)**:
+  - Menghapus tahapan verifikasi manual (`Menunggu Verifikasi`, `Diterima`, `Ditolak`, serta tombol Terima/Tolak/Batalkan dan modal penolakan).
+  - Dokumen yang diunggah dari CRM Detail Pendaftar maupun Portal CAMABA langsung berstatus **Sudah Upload** dan otomatis terhitung ke progres kelengkapan berkas wajib (`X dari 7 Dokumen`).
+  - Mempertahankan tombol **Preview**, **Download**, **Ganti** (Admin, CS, HM), **Hapus** (khusus Admin & HM), serta pencatatan **Riwayat Aktivitas Dokumen (Audit Log)**.
+  - Menambahkan migration sinkronisasi status dokumen existing menjadi `sudah_upload`.
+
+---
+
 ## [v2.3.0] - 2026-12-20
 
 ### Added

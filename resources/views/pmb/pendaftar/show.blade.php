@@ -606,26 +606,19 @@
 
         <!-- =================================================================== -->
         <!-- Card 4: Dokumen Persyaratan Calon Mahasiswa (PMB UCIC)             -->
-        <!-- Manajemen Upload, Preview, Download, Verifikasi & Audit Log        -->
+        <!-- Manajemen Upload, Preview, Download, Ganti, Hapus & Audit Log      -->
         <!-- =================================================================== -->
         @php
             $allDocs = $dokumenList ?? \App\Http\Controllers\Pmb\CamabaPortalController::DOKUMEN_PERSYARATAN;
             $docMap = $dokumenMap ?? collect();
             $summary = $dokumenSummary ?? [
                 'total_mandatory'        => 7,
-                'accepted_mandatory'     => 0,
                 'uploaded_mandatory'     => 0,
-                'waiting_mandatory'      => 0,
-                'rejected_mandatory'     => 0,
                 'not_uploaded_mandatory' => 7,
-                'waiting_all'            => 0,
-                'accepted_all'           => 0,
-                'rejected_all'           => 0,
                 'total_uploaded_all'     => 0,
                 'progress_percent'       => 0,
             ];
             $canDeleteDoc = in_array($userRole, ['admin', 'hm'], true);
-            $canRevertAccepted = in_array($userRole, ['admin', 'hm'], true);
         @endphp
 
         <div id="berkas"
@@ -633,7 +626,6 @@
              x-data="{
                 uploadModalOpen: false,
                 previewModalOpen: false,
-                verifyModalOpen: false,
                 deleteModalOpen: false,
                 logsOpen: false,
                 isSubmitting: false,
@@ -652,10 +644,6 @@
                 previewDownloadUrl: '',
                 previewIsPdf: false,
                 previewTitle: '',
-
-                verifyAction: 'diterima',
-                verifyIsRevert: false,
-                rejectionNote: '',
 
                 openUploadModal(key, title, mimes, mimesLabel, isReplace) {
                     this.activeDocKey = key;
@@ -746,51 +734,6 @@
                     this.previewModalOpen = true;
                 },
 
-                openVerifyModal(key, title, action, isRevert = false) {
-                    this.activeDocKey = key;
-                    this.activeDocTitle = title;
-                    this.verifyAction = action;
-                    this.verifyIsRevert = !!isRevert;
-                    this.rejectionNote = '';
-                    this.errorMsg = '';
-                    this.verifyModalOpen = true;
-                },
-
-                async submitVerify() {
-                    if (this.verifyAction === 'ditolak' && !this.rejectionNote.trim()) {
-                        this.errorMsg = 'Alasan penolakan wajib diisi.';
-                        return;
-                    }
-                    this.isSubmitting = true;
-                    this.errorMsg = '';
-                    try {
-                        const url = '{{ url('/pmb/pendaftar/' . $pendaftar->id . '/dokumen') }}/' + this.activeDocKey + '/verify';
-                        const res = await fetch(url, {
-                            method: 'POST',
-                            headers: {
-                                'Content-Type': 'application/json',
-                                'Accept': 'application/json',
-                                'X-CSRF-TOKEN': '{{ csrf_token() }}'
-                            },
-                            body: JSON.stringify({
-                                status: this.verifyAction,
-                                rejection_note: this.rejectionNote.trim()
-                            })
-                        });
-                        const data = await res.json();
-                        if (!res.ok || !data.success) {
-                            throw new Error(data.message || 'Gagal memverifikasi dokumen.');
-                        }
-                        this.verifyModalOpen = false;
-                        showToast(data.message || 'Status dokumen diperbarui.', 'success');
-                        setTimeout(() => window.location.reload(), 700);
-                    } catch (err) {
-                        this.errorMsg = err.message || 'Terjadi kesalahan saat memverifikasi dokumen.';
-                    } finally {
-                        this.isSubmitting = false;
-                    }
-                },
-
                 openDeleteModal(key, title, fileName) {
                     this.activeDocKey = key;
                     this.activeDocTitle = title;
@@ -836,13 +779,13 @@
                     <div>
                         <div class="flex flex-wrap items-center gap-2">
                             <h2 class="text-base sm:text-lg font-bold text-slate-900 font-display">Dokumen Persyaratan Calon Mahasiswa</h2>
-                            @if($summary['accepted_mandatory'] >= $summary['total_mandatory'])
+                            @if($summary['uploaded_mandatory'] >= $summary['total_mandatory'])
                                 <span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                    Terverifikasi Lengkap ({{ $summary['accepted_mandatory'] }}/{{ $summary['total_mandatory'] }})
+                                    Lengkap ({{ $summary['uploaded_mandatory'] }}/{{ $summary['total_mandatory'] }})
                                 </span>
                             @elseif($summary['total_uploaded_all'] > 0)
                                 <span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-700 border border-amber-200">
-                                    Proses Kelengkapan ({{ $summary['accepted_mandatory'] }}/{{ $summary['total_mandatory'] }} Diterima)
+                                    Belum Lengkap ({{ $summary['uploaded_mandatory'] }}/{{ $summary['total_mandatory'] }})
                                 </span>
                             @else
                                 <span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-slate-100 text-slate-600 border border-slate-200">
@@ -850,35 +793,15 @@
                                 </span>
                             @endif
                         </div>
-                        <p class="text-xs text-slate-500 mt-0.5">Kelola unggahan, pratinjau, dan verifikasi berkas persyaratan pendaftaran</p>
-
-                        <!-- Breakdown Status Berkas -->
-                        <div class="flex flex-wrap items-center gap-1.5 mt-2">
-                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80">
-                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                                Diterima: {{ $summary['accepted_all'] }}
-                            </span>
-                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200/80">
-                                <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
-                                Menunggu Verifikasi: {{ $summary['waiting_all'] }}
-                            </span>
-                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200/80">
-                                <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
-                                Ditolak: {{ $summary['rejected_all'] }}
-                            </span>
-                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
-                                Belum Upload (Wajib): {{ $summary['not_uploaded_mandatory'] }}
-                            </span>
-                        </div>
+                        <p class="text-xs text-slate-500 mt-0.5">Berkas fisik &amp; digital resmi yang diunggah untuk pendaftaran</p>
                     </div>
                 </div>
 
-                <!-- Progres Kelengkapan Berkas Wajib (Berdasarkan Dokumen Diterima) -->
+                <!-- Progres Kelengkapan Berkas Wajib -->
                 <div class="flex items-center gap-4 bg-white px-4 py-3 rounded-2xl border border-slate-200 shadow-2xs shrink-0">
                     <div class="text-right">
                         <span class="block text-[10px] font-bold text-slate-400 uppercase tracking-wider">Kelengkapan Berkas Wajib</span>
-                        <span class="block text-xs font-black text-slate-800">{{ $summary['accepted_mandatory'] }} dari {{ $summary['total_mandatory'] }} Dokumen ({{ $summary['progress_percent'] }}%)</span>
-                        <span class="block text-[10px] text-slate-500 mt-0.5">{{ $summary['uploaded_mandatory'] }}/{{ $summary['total_mandatory'] }} wajib sudah diunggah</span>
+                        <span class="block text-xs font-black text-slate-800">{{ $summary['uploaded_mandatory'] }} dari {{ $summary['total_mandatory'] }} Dokumen ({{ $summary['progress_percent'] }}%)</span>
                     </div>
                     <div class="w-20 bg-slate-100 rounded-full h-2.5 overflow-hidden">
                         <div class="bg-[#0b3d82] h-full rounded-full transition-all duration-300" style="width: {{ $summary['progress_percent'] }}%;"></div>
@@ -893,18 +816,11 @@
                         /** @var \App\Models\PmbDokumenPendaftar|null $docModel */
                         $docModel = $docMap->get($key);
                         $isUploaded = $docModel !== null;
-                        $docStatus = $docModel?->status ?? \App\Models\PmbDokumenPendaftar::STATUS_BELUM_UPLOAD;
                         $isOptional = !empty($doc['is_optional']);
-                        $isAccepted = $docStatus === \App\Models\PmbDokumenPendaftar::STATUS_DITERIMA;
-                        $isRejected = $docStatus === \App\Models\PmbDokumenPendaftar::STATUS_DITOLAK;
-                        $isWaiting  = $docStatus === \App\Models\PmbDokumenPendaftar::STATUS_MENUNGGU_VERIFIKASI;
 
-                        $cardBorderClass = match($docStatus) {
-                            'diterima'            => 'bg-white border-emerald-200 shadow-2xs',
-                            'ditolak'             => 'bg-white border-rose-200 shadow-2xs',
-                            'menunggu_verifikasi' => 'bg-white border-amber-200 shadow-2xs',
-                            default               => 'bg-slate-50/60 border-dashed border-slate-200',
-                        };
+                        $cardBorderClass = $isUploaded
+                            ? 'bg-white border-emerald-200 shadow-2xs hover:shadow-xs'
+                            : 'bg-slate-50/60 border-dashed border-slate-200';
                         $previewUrl = $isUploaded ? route('pmb.pendaftar.dokumen.preview', [$pendaftar->id, $key]) : '';
                         $downloadUrl = $isUploaded ? route('pmb.pendaftar.dokumen.download', [$pendaftar->id, $key]) : '';
                         $isPdfFile = $docModel?->isPdf() ?? false;
@@ -943,18 +859,10 @@
                                         </span>
                                     @endif
 
-                                    @if($isAccepted)
+                                    @if($isUploaded)
                                         <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                                             <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
-                                            Diterima
-                                        </span>
-                                    @elseif($isWaiting)
-                                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                                            Menunggu Verifikasi
-                                        </span>
-                                    @elseif($isRejected)
-                                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
-                                            Ditolak
+                                            Sudah Upload
                                         </span>
                                     @else
                                         <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 text-slate-500 border border-slate-200">
@@ -998,22 +906,7 @@
                                             Diunggah: <span class="font-semibold text-slate-700">{{ $docModel->uploader->name }}</span>
                                         </div>
                                     @endif
-                                    @if($isAccepted && $docModel->verifier)
-                                        <div class="text-[9px] text-emerald-700 bg-emerald-50/70 px-2 py-1 rounded-lg border border-emerald-100">
-                                            Diterima oleh <span class="font-bold">{{ $docModel->verifier->name }}</span>
-                                            @if($docModel->verified_at)
-                                                • {{ $docModel->verified_at->format('d M Y, H:i') }}
-                                            @endif
-                                        </div>
-                                    @endif
                                 </div>
-
-                                @if($isRejected && $docModel->rejection_note)
-                                    <div class="bg-rose-50 border border-rose-200 rounded-xl p-2.5 text-[10px] text-rose-800">
-                                        <span class="font-bold block text-rose-900 mb-0.5">Alasan Penolakan:</span>
-                                        <p class="leading-relaxed">{{ $docModel->rejection_note }}</p>
-                                    </div>
-                                @endif
                             @else
                                 <div class="py-3 px-2 rounded-xl bg-slate-100/60 border border-dashed border-slate-200 text-center text-[10px] text-slate-400">
                                     Dokumen belum diunggah ({{ $doc['mimes_label'] }}, maks 2 MB)
@@ -1022,7 +915,7 @@
                         </div>
 
                         <!-- Actions Footer -->
-                        <div class="pt-3 mt-3 border-t border-slate-100 space-y-2">
+                        <div class="pt-3 mt-3 border-t border-slate-100">
                             @if(!$isUploaded)
                                 <button type="button"
                                         @click="openUploadModal('{{ $key }}', '{{ addslashes($doc['title']) }}', '{{ $doc['mimes'] }}', '{{ $doc['mimes_label'] }}', false)"
@@ -1031,7 +924,6 @@
                                     <span>Upload Dokumen</span>
                                 </button>
                             @else
-                                <!-- Row 1: Preview, Download, Ganti/Upload Ulang, Hapus -->
                                 <div class="flex flex-wrap items-center gap-1.5">
                                     <button type="button"
                                             @click="openPreviewModal('{{ addslashes($doc['title']) }}', '{{ $previewUrl }}', '{{ $downloadUrl }}', {{ $isPdfFile ? 'true' : 'false' }})"
@@ -1052,58 +944,24 @@
                                         </svg>
                                     </a>
 
-                                    @if(!$isAccepted)
-                                        <button type="button"
-                                                @click="openUploadModal('{{ $key }}', '{{ addslashes($doc['title']) }}', '{{ $doc['mimes'] }}', '{{ $doc['mimes_label'] }}', true)"
-                                                class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[10px] font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 transition cursor-pointer"
-                                                title="{{ $isRejected ? 'Upload ulang dokumen' : 'Ganti dokumen' }}">
-                                            <span>{{ $isRejected ? 'Upload Ulang' : 'Ganti' }}</span>
-                                        </button>
+                                    <button type="button"
+                                            @click="openUploadModal('{{ $key }}', '{{ addslashes($doc['title']) }}', '{{ $doc['mimes'] }}', '{{ $doc['mimes_label'] }}', true)"
+                                            class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[10px] font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 transition cursor-pointer"
+                                            title="Ganti dokumen">
+                                        <span>Ganti</span>
+                                    </button>
 
-                                        @if($canDeleteDoc)
-                                            <button type="button"
-                                                    @click="openDeleteModal('{{ $key }}', '{{ addslashes($doc['title']) }}', '{{ addslashes($docModel->original_name) }}')"
-                                                    class="ml-auto inline-flex items-center p-1.5 rounded-lg text-[10px] font-bold bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white border border-rose-200 transition cursor-pointer"
-                                                    title="Hapus dokumen">
-                                                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
-                                                </svg>
-                                            </button>
-                                        @endif
+                                    @if($canDeleteDoc)
+                                        <button type="button"
+                                                @click="openDeleteModal('{{ $key }}', '{{ addslashes($doc['title']) }}', '{{ addslashes($docModel->original_name) }}')"
+                                                class="ml-auto inline-flex items-center p-1.5 rounded-lg text-[10px] font-bold bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white border border-rose-200 transition cursor-pointer"
+                                                title="Hapus dokumen">
+                                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                                            </svg>
+                                        </button>
                                     @endif
                                 </div>
-
-                                <!-- Row 2: Verification Actions -->
-                                @if($isWaiting)
-                                    <div class="grid grid-cols-2 gap-1.5">
-                                        <button type="button"
-                                                @click="openVerifyModal('{{ $key }}', '{{ addslashes($doc['title']) }}', 'diterima', false)"
-                                                class="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-[10px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition cursor-pointer">
-                                            <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
-                                            <span>Terima</span>
-                                        </button>
-                                        <button type="button"
-                                                @click="openVerifyModal('{{ $key }}', '{{ addslashes($doc['title']) }}', 'ditolak', false)"
-                                                class="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-[10px] font-bold bg-rose-600 hover:bg-rose-700 text-white transition cursor-pointer">
-                                            <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/></svg>
-                                            <span>Tolak</span>
-                                        </button>
-                                    </div>
-                                @elseif($isAccepted)
-                                    <div class="flex items-center justify-between text-[10px] text-emerald-700 bg-emerald-50/50 px-2.5 py-1 rounded-lg border border-emerald-100">
-                                        <span class="font-semibold flex items-center gap-1">
-                                            <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
-                                            Dokumen Terkunci
-                                        </span>
-                                        @if($canRevertAccepted)
-                                            <button type="button"
-                                                    @click="openVerifyModal('{{ $key }}', '{{ addslashes($doc['title']) }}', 'ditolak', true)"
-                                                    class="text-[10px] font-bold text-rose-600 hover:underline cursor-pointer">
-                                                Batalkan
-                                            </button>
-                                        @endif
-                                    </div>
-                                @endif
                             @endif
                         </div>
                     </div>
@@ -1180,7 +1038,7 @@
                         <div class="p-6 space-y-4">
                             <template x-if="activeDocIsReplace">
                                 <div class="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-3 text-xs">
-                                    <strong>Perhatian:</strong> Mengganti dokumen akan menimpa file sebelumnya setelah upload baru berhasil, dan status akan kembali menjadi <strong>Menunggu Verifikasi</strong>.
+                                    <strong>Perhatian:</strong> Mengganti dokumen akan menimpa file sebelumnya setelah upload baru berhasil.
                                 </div>
                             </template>
 
@@ -1243,44 +1101,6 @@
                             <template x-if="previewModalOpen && !previewIsPdf">
                                 <img :src="previewUrl" :alt="previewTitle" class="max-w-full max-h-[68vh] rounded-xl shadow-md object-contain bg-white">
                             </template>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Modal: Konfirmasi Terima / Tolak Dokumen -->
-            <div x-show="verifyModalOpen" x-cloak class="fixed inset-0 z-50 overflow-y-auto" role="dialog" aria-modal="true">
-                <div class="flex items-end justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
-                    <div x-show="verifyModalOpen" x-transition.opacity class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs" @click="if(!isSubmitting) verifyModalOpen = false"></div>
-                    <span class="hidden sm:inline-block sm:align-middle sm:h-screen">&#8203;</span>
-                    <div x-show="verifyModalOpen" x-transition.scale.origin.bottom class="inline-block align-bottom bg-white rounded-3xl text-left overflow-hidden shadow-2xl transform transition-all sm:my-8 sm:align-middle sm:max-w-md sm:w-full border border-slate-100">
-                        <div class="p-6 space-y-3">
-                            <h3 class="text-base font-bold text-slate-800"
-                                x-text="verifyAction === 'diterima' ? 'Terima Dokumen?' : (verifyIsRevert ? 'Batalkan Verifikasi & Tolak Dokumen?' : 'Tolak Dokumen?')"></h3>
-                            <p class="text-xs text-slate-500 leading-relaxed">
-                                Dokumen: <strong class="text-slate-800" x-text="activeDocTitle"></strong>.
-                                <span x-show="verifyAction === 'diterima'">Setelah diterima, dokumen akan terkunci dan dihitung dalam kelengkapan wajib.</span>
-                                <span x-show="verifyAction === 'ditolak'">Mohon berikan alasan penolakan agar pendaftar atau CS dapat mengunggah ulang dokumen yang sesuai.</span>
-                            </p>
-
-                            <div x-show="verifyAction === 'ditolak'">
-                                <label class="block text-xs font-semibold text-slate-700 mb-1">Alasan Penolakan <span class="text-rose-600">*</span></label>
-                                <textarea x-model="rejectionNote" rows="3" placeholder="Contoh: Foto buram / terpotong, silakan upload ulang dengan jelas." class="w-full text-xs rounded-xl border border-slate-200 px-3.5 py-2.5 focus:border-rose-500 focus:ring-2 focus:ring-rose-100"></textarea>
-                            </div>
-
-                            <div x-show="errorMsg" class="bg-rose-50 border border-rose-200 text-rose-700 rounded-xl p-3 text-xs font-medium" x-text="errorMsg"></div>
-                        </div>
-
-                        <div class="bg-slate-50 px-6 py-4 flex items-center justify-end gap-2.5 border-t border-slate-100">
-                            <button type="button" @click="verifyModalOpen = false" :disabled="isSubmitting" class="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-200/60 rounded-xl transition cursor-pointer">
-                                Batal
-                            </button>
-                            <button type="button" @click="submitVerify()" :disabled="isSubmitting"
-                                    :class="verifyAction === 'diterima' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'"
-                                    class="px-5 py-2 text-xs font-bold text-white rounded-xl shadow-xs transition disabled:opacity-50 cursor-pointer">
-                                <span x-show="!isSubmitting" x-text="verifyAction === 'diterima' ? 'Ya, Terima Dokumen' : 'Ya, Tolak Dokumen'"></span>
-                                <span x-show="isSubmitting">Memproses...</span>
-                            </button>
                         </div>
                     </div>
                 </div>

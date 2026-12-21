@@ -502,7 +502,6 @@ Route::middleware('auth')->group(function () {
         Route::post('/pendaftar/{id}/dokumen/{type}/upload',  [\App\Http\Controllers\Pmb\PmbDokumenController::class, 'store'])->name('pendaftar.dokumen.upload');
         Route::get('/pendaftar/{id}/dokumen/{type}/preview',  [\App\Http\Controllers\Pmb\PmbDokumenController::class, 'preview'])->name('pendaftar.dokumen.preview');
         Route::get('/pendaftar/{id}/dokumen/{type}/download', [\App\Http\Controllers\Pmb\PmbDokumenController::class, 'download'])->name('pendaftar.dokumen.download');
-        Route::post('/pendaftar/{id}/dokumen/{type}/verify',  [\App\Http\Controllers\Pmb\PmbDokumenController::class, 'verify'])->name('pendaftar.dokumen.verify');
         Route::delete('/pendaftar/{id}/dokumen/{type}',       [\App\Http\Controllers\Pmb\PmbDokumenController::class, 'destroy'])->name('pendaftar.dokumen.destroy');
 
         // Data Pembayaran PMB
