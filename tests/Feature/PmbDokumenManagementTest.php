@@ -56,7 +56,7 @@ class PmbDokumenManagementTest extends TestCase
             ->first();
 
         $this->assertNotNull($doc);
-        $this->assertSame('menunggu_verifikasi', $doc->status);
+        $this->assertSame('sudah_upload', $doc->status);
         $this->assertSame('ktp_budi.pdf', $doc->original_name);
         $this->assertSame($cs->id, $doc->uploaded_by);
         Storage::disk('local')->assertExists($doc->file_path);
@@ -154,6 +154,7 @@ class PmbDokumenManagementTest extends TestCase
 
         $doc = PmbDokumenPendaftar::where('prospek_id', $pendaftar->id)->first();
         $this->assertSame('foto2.png', $doc->original_name);
+        $this->assertSame('sudah_upload', $doc->status);
         Storage::disk('local')->assertMissing($oldPath);
         Storage::disk('local')->assertExists($doc->file_path);
 
@@ -164,54 +165,6 @@ class PmbDokumenManagementTest extends TestCase
             'old_file_name' => 'foto1.jpg',
             'new_file_name' => 'foto2.png',
         ]);
-    }
-
-    public function test_verification_approve_locks_document_and_reject_requires_reason(): void
-    {
-        Storage::fake('local');
-
-        $cs = $this->makeUser('CS');
-        $hm = $this->makeUser('HM');
-        $pendaftar = $this->makePendaftar();
-
-        $this->actingAs($cs)->postJson(route('pmb.pendaftar.dokumen.upload', [$pendaftar->id, 'kk']), [
-            'dokumen_file' => UploadedFile::fake()->create('kk.pdf', 300, 'application/pdf'),
-        ])->assertOk();
-
-        // Reject without reason fails
-        $this->actingAs($cs)->postJson(route('pmb.pendaftar.dokumen.verify', [$pendaftar->id, 'kk']), [
-            'status'         => 'ditolak',
-            'rejection_note' => '',
-        ])->assertStatus(422);
-
-        // Approve succeeds
-        $this->actingAs($cs)->postJson(route('pmb.pendaftar.dokumen.verify', [$pendaftar->id, 'kk']), [
-            'status' => 'diterima',
-        ])->assertOk();
-
-        $doc = PmbDokumenPendaftar::where('prospek_id', $pendaftar->id)->where('jenis_dokumen', 'kk')->first();
-        $this->assertSame('diterima', $doc->status);
-        $this->assertSame($cs->id, $doc->verified_by);
-
-        // Locked: cannot replace directly
-        $this->actingAs($cs)->postJson(route('pmb.pendaftar.dokumen.upload', [$pendaftar->id, 'kk']), [
-            'dokumen_file' => UploadedFile::fake()->create('kk_baru.pdf', 300, 'application/pdf'),
-        ])->assertStatus(422);
-
-        // CS cannot revert accepted document
-        $this->actingAs($cs)->postJson(route('pmb.pendaftar.dokumen.verify', [$pendaftar->id, 'kk']), [
-            'status'         => 'ditolak',
-            'rejection_note' => 'Blur',
-        ])->assertStatus(403);
-
-        // HM can revert accepted document with reason
-        $this->actingAs($hm)->postJson(route('pmb.pendaftar.dokumen.verify', [$pendaftar->id, 'kk']), [
-            'status'         => 'ditolak',
-            'rejection_note' => 'Scan KK terpotong',
-        ])->assertOk();
-
-        $this->assertSame('ditolak', $doc->fresh()->status);
-        $this->assertSame('Scan KK terpotong', $doc->fresh()->rejection_note);
     }
 
     public function test_delete_permission_and_optional_document_progress_calculation(): void
@@ -230,24 +183,25 @@ class PmbDokumenManagementTest extends TestCase
             ])
             ->assertStatus(403);
 
-        // Upload optional document & approve it -> mandatory progress must remain 0%
+        // Upload optional document -> mandatory progress must remain 0%
         $this->actingAs($cs)->postJson(route('pmb.pendaftar.dokumen.upload', [$pendaftar->id, 'prestasi']), [
             'dokumen_file' => UploadedFile::fake()->create('piagam.pdf', 200, 'application/pdf'),
         ])->assertOk();
 
-        $this->actingAs($admin)->postJson(route('pmb.pendaftar.dokumen.verify', [$pendaftar->id, 'prestasi']), [
-            'status' => 'diterima',
-        ])->assertOk();
-
         $summary = app(\App\Services\PmbDokumenService::class)->getSummaryForProspek($pendaftar->fresh());
-        $this->assertSame(0, $summary['accepted_mandatory']);
+        $this->assertSame(0, $summary['uploaded_mandatory']);
         $this->assertSame(0, $summary['progress_percent']);
 
-        // Upload & delete Akta: CS forbidden, Admin allowed
+        // Upload mandatory document -> immediately increments mandatory progress
         $this->actingAs($cs)->postJson(route('pmb.pendaftar.dokumen.upload', [$pendaftar->id, 'akta']), [
             'dokumen_file' => UploadedFile::fake()->create('akta.pdf', 200, 'application/pdf'),
         ])->assertOk();
 
+        $summary = app(\App\Services\PmbDokumenService::class)->getSummaryForProspek($pendaftar->fresh());
+        $this->assertSame(1, $summary['uploaded_mandatory']);
+        $this->assertSame(14, $summary['progress_percent']);
+
+        // Delete Akta: CS forbidden, Admin allowed
         $this->actingAs($cs)
             ->deleteJson(route('pmb.pendaftar.dokumen.destroy', [$pendaftar->id, 'akta']))
             ->assertStatus(403);

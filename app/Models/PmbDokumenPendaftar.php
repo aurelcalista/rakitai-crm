@@ -12,15 +12,17 @@ class PmbDokumenPendaftar extends Model
     use HasFactory;
 
     public const STATUS_BELUM_UPLOAD = 'belum_upload';
+    public const STATUS_SUDAH_UPLOAD = 'sudah_upload';
     public const STATUS_MENUNGGU_VERIFIKASI = 'menunggu_verifikasi';
     public const STATUS_DITERIMA = 'diterima';
     public const STATUS_DITOLAK = 'ditolak';
 
     public const STATUS_LABELS = [
         self::STATUS_BELUM_UPLOAD        => 'Belum Upload',
-        self::STATUS_MENUNGGU_VERIFIKASI => 'Menunggu Verifikasi',
-        self::STATUS_DITERIMA            => 'Diterima',
-        self::STATUS_DITOLAK             => 'Ditolak',
+        self::STATUS_SUDAH_UPLOAD        => 'Sudah Upload',
+        self::STATUS_MENUNGGU_VERIFIKASI => 'Sudah Upload',
+        self::STATUS_DITERIMA            => 'Sudah Upload',
+        self::STATUS_DITOLAK             => 'Sudah Upload',
     ];
 
     protected $table = 'pmb_dokumen_pendaftars';
