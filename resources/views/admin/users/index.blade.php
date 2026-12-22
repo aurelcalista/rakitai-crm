@@ -31,10 +31,14 @@
         },
         get filtered() {
             return this.users.filter(u => {
-                const q = this.searchQuery.toLowerCase();
-                const matchSearch = !q || u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q) || u.phone.includes(q);
-                const matchRole   = this.roleFilter === 'all' || u.role.toLowerCase() === this.roleFilter.toLowerCase();
-                const matchStatus = this.statusFilter === 'all' || u.status.toLowerCase() === this.statusFilter.toLowerCase();
+                const q = (this.searchQuery || '').trim().toLowerCase();
+                const name = String(u.name ?? '').toLowerCase();
+                const email = String(u.email ?? '').toLowerCase();
+                const phone = String(u.phone ?? '').toLowerCase();
+                const kode = String(u.kode ?? '').toLowerCase();
+                const matchSearch = !q || name.includes(q) || email.includes(q) || phone.includes(q) || kode.includes(q);
+                const matchRole   = this.roleFilter === 'all' || String(u.role ?? '').toLowerCase() === this.roleFilter.toLowerCase();
+                const matchStatus = this.statusFilter === 'all' || String(u.status ?? '').toLowerCase() === this.statusFilter.toLowerCase();
                 return matchSearch && matchRole && matchStatus;
             });
         },
@@ -78,7 +82,7 @@
             <!-- Role Filter Buttons -->
             <div class="flex flex-wrap items-center gap-2">
                 <span class="text-[11px] font-bold text-slate-400 uppercase">Role:</span>
-                @foreach([['val'=>'all','label'=>'Semua'],['val'=>'HM','label'=>'HM'],['val'=>'SPV','label'=>'SPV'],['val'=>'Sales','label'=>'Sales'],['val'=>'CS','label'=>'CS'],['val'=>'EO','label'=>'EO'],['val'=>'Admin','label'=>'Admin'],['val'=>'Data Analyst','label'=>'Data Analyst']] as $rf)
+                @foreach([['val'=>'all','label'=>'Semua'],['val'=>'HM','label'=>'HM'],['val'=>'SPV','label'=>'SPV'],['val'=>'Sales','label'=>'Sales'],['val'=>'CS','label'=>'CS'],['val'=>'EO','label'=>'EO'],['val'=>'Admin','label'=>'Admin'],['val'=>'Data Analyst','label'=>'Data Analyst'],['val'=>'Camaba','label'=>'Camaba']] as $rf)
                 <button type="button"
                     @click="roleFilter = '{{ $rf['val'] }}'"
                     :class="roleFilter === '{{ $rf['val'] }}' ? 'bg-purple-600 text-white font-bold' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'"

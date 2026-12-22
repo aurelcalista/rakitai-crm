@@ -39,6 +39,15 @@ Setiap kali AI / coding agent mengerjakan perubahan pada project ini, perubahan 
 
 ---
 
+## [v2.3.2] - 2026-12-22
+
+### Fixed
+- **Pencarian Kelola Pengguna Admin (`resources/views/admin/users/index.blade.php`)**: Memperbaiki `TypeError` saat mencari pengguna yang memiliki kolom `phone` (atau field lain) bernilai `null`, mendukung pencarian berdasarkan `kode` user, serta menambahkan tombol filter role `Camaba`.
+- **Reset Password Pendaftar PMB (`PmbPendaftarController`, `resources/views/pmb/pendaftar/show.blade.php`)**: Memperbaiki aksi `resetPassword()` agar benar-benar mengubah password akun `Camaba` pada tabel `users` menjadi `password123` (atau membuatkan akun `Camaba` baru jika belum tertaut) dan menyelaraskan teks informasi di halaman Detail Pendaftar.
+- **Deteksi Duplikat Akun Camaba saat Import CSV (`ProspectImportService`)**: Mengubah pengecekan user `Camaba` existing agar hanya mencocokkan berdasarkan `email` (`LOWER(email)`), sehingga pendaftar dengan email berbeda tetap dibuatkan akun masing-masing meski nomor HP sama.
+
+---
+
 ## [v2.3.1] - 2026-12-21
 
 ### Improved

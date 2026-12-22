@@ -284,18 +284,56 @@ class PmbPendaftarController extends Controller
         $pendaftar = Prospek::findOrFail($id);
         $user = auth()->user();
 
+        $loginEmail = strtolower(trim((string) ($pendaftar->email ?: ($pendaftar->whatsapp ? $pendaftar->whatsapp . '@pmb.cic.ac.id' : ''))));
+        if ($loginEmail === '') {
+            return redirect()->back()->with('error', 'Pendaftar belum memiliki email atau nomor WhatsApp untuk reset password.');
+        }
+
+        $defaultPassword = 'password123';
+        $camabaUser = $pendaftar->user_id ? \App\Models\User::find($pendaftar->user_id) : null;
+
+        if (!$camabaUser) {
+            $camabaUser = \App\Models\User::whereRaw('LOWER(email) = ?', [$loginEmail])
+                ->whereRaw('LOWER(role) = ?', ['camaba'])
+                ->first();
+        }
+
+        if ($camabaUser) {
+            $camabaUser->password = \Illuminate\Support\Facades\Hash::make($defaultPassword);
+            if ($camabaUser->status !== 'Aktif') {
+                $camabaUser->status = 'Aktif';
+            }
+            $camabaUser->save();
+
+            if (!$pendaftar->user_id) {
+                $pendaftar->user_id = $camabaUser->id;
+                $pendaftar->saveQuietly();
+            }
+            $loginEmail = $camabaUser->email;
+        } else {
+            $camabaUser = \App\Models\User::create([
+                'name'     => $pendaftar->camaba_name,
+                'email'    => $loginEmail,
+                'phone'    => $pendaftar->whatsapp,
+                'role'     => 'Camaba',
+                'status'   => 'Aktif',
+                'agent'    => $pendaftar->agent,
+                'password' => \Illuminate\Support\Facades\Hash::make($defaultPassword),
+            ]);
+            $pendaftar->user_id = $camabaUser->id;
+            $pendaftar->saveQuietly();
+        }
+
         // Catat di timeline / log aktivitas
         \App\Models\ProspekTimeline::create([
             'prospek_id' => $pendaftar->id,
             'user_id' => $user->id,
             'title' => 'Reset Password PMB',
-            'notes' => "Password akun pendaftar {$pendaftar->name} di-reset oleh {$user->name} ({$user->role}). Password sementara diset ke email pendaftar.",
+            'notes' => "Password akun pendaftar {$pendaftar->camaba_name} ({$loginEmail}) di-reset oleh {$user->name} ({$user->role}). Password sementara diset ke password123.",
             'time' => now(),
         ]);
 
-        $resetEmail = $pendaftar->email ?: $pendaftar->whatsapp . '@pmb.cic.ac.id';
-
-        return redirect()->back()->with('success', "Password pendaftar {$pendaftar->name} berhasil direset. Password sementara: {$resetEmail}");
+        return redirect()->back()->with('success', "Password pendaftar {$pendaftar->camaba_name} ({$loginEmail}) berhasil direset. Password sementara: {$defaultPassword}");
     }
 
     public function export(Request $request): StreamedResponse

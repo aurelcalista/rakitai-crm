@@ -694,12 +694,7 @@ class ProspectImportService
         }
 
         $existing = User::where('role', 'Camaba')
-            ->where(function ($q) use ($resolvedEmail, $phone) {
-                $q->whereRaw('LOWER(email) = ?', [$resolvedEmail]);
-                if ($phone) {
-                    $q->orWhere('phone', $phone);
-                }
-            })
+            ->whereRaw('LOWER(email) = ?', [$resolvedEmail])
             ->first();
 
         if ($existing) {
