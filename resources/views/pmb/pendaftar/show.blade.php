@@ -274,7 +274,7 @@
                                 <svg class="w-5 h-5 text-sky-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                                 </svg>
-                                <span>Password setelah reset: <strong class="font-mono text-sky-950">{{ $pendaftar->email ?: ($pendaftar->whatsapp . '@pmb.cic.ac.id') }}</strong></span>
+                                <span>Password setelah reset: <strong class="font-mono text-sky-950">password123</strong></span>
                             </div>
                         </div>
                     @else
@@ -1161,11 +1161,11 @@
 
                             <h3 class="text-lg font-bold text-slate-800">Reset Password Akun PMB?</h3>
                             <p class="text-xs text-slate-500 mt-1 leading-relaxed">
-                                Tindakan ini akan me-reset password akun pendaftar <strong>{{ $pendaftar->name }}</strong>. Password sementara akan disetel sesuai email/nomor kontak pendaftar:
+                                Tindakan ini akan me-reset password akun pendaftar <strong>{{ $pendaftar->camaba_name }}</strong> ({{ $pendaftar->email ?: ($pendaftar->whatsapp . '@pmb.cic.ac.id') }}). Password sementara akan disetel menjadi:
                             </p>
 
                             <div class="bg-rose-50 border border-rose-200 text-rose-900 rounded-xl p-3 font-mono text-xs font-semibold mt-3 text-center">
-                                {{ $pendaftar->email ?: ($pendaftar->whatsapp . '@pmb.cic.ac.id') }}
+                                password123
                             </div>
                         </div>
 

@@ -1,4 +1,4 @@
-{{-- Modal Import Massal Data Prospek dari Google Sheets / Excel --}}
+{{-- Modal Import Massal Data Prospek dari Google Sheets / Excel / CSV PMB --}}
 <div 
     x-show="modalImportProspek" 
     x-cloak 
@@ -6,6 +6,7 @@
     role="dialog" 
     aria-modal="true"
     @keydown.escape.window="if (!isUploading && !isProcessing) modalImportProspek = false"
+    @open-import-modal.window="setImportMode($event.detail?.mode || 'general')"
     x-data="modalImportProspekData()"
 >
     <div class="flex items-center justify-center min-h-screen px-4 pt-4 pb-20 text-center sm:p-0">
@@ -45,10 +46,10 @@
                     </div>
                     <div>
                         <div class="flex items-center gap-2">
-                            <h3 class="text-base sm:text-lg font-bold text-slate-900">Import Massal Data Prospek</h3>
-                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-800">Khusus CS</span>
+                            <h3 class="text-base sm:text-lg font-bold text-slate-900" x-text="importMode === 'pmb' ? 'Import CSV Data dari PMB' : 'Import Massal Data Prospek'">Import Massal Data Prospek</h3>
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold" :class="importMode === 'pmb' ? 'bg-teal-100 text-teal-800' : 'bg-indigo-100 text-indigo-800'" x-text="importMode === 'pmb' ? 'CSV PMB ➔ Users & Prospeks' : 'Khusus CS / Admin'"></span>
                         </div>
-                        <p class="text-xs text-slate-500 mt-0.5">Unggah berkas Google Sheets / Excel (.xlsx, .csv) untuk memasukkan ratusan prospek sekaligus.</p>
+                        <p class="text-xs text-slate-500 mt-0.5" x-text="importMode === 'pmb' ? 'Unggah CSV hasil export PMB untuk dimasukkan ke tabel Users (Camaba) & Prospeks sekaligus.' : 'Unggah berkas Google Sheets / Excel (.xlsx, .csv) untuk memasukkan ratusan prospek sekaligus.'"></p>
                     </div>
                 </div>
                 <button 
@@ -76,6 +77,35 @@
 
                 {{-- STEP 1: UPLOAD BERKAS --}}
                 <div x-show="step === 1" class="space-y-4">
+                    {{-- Mode Switcher --}}
+                    <div class="flex items-center gap-2 p-1 bg-slate-100 rounded-xl w-fit">
+                        <button
+                            type="button"
+                            @click="setImportMode('general')"
+                            class="px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer"
+                            :class="importMode === 'general' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'"
+                        >
+                            Spreadsheet Umum
+                        </button>
+                        <button
+                            type="button"
+                            @click="setImportMode('pmb')"
+                            class="px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer"
+                            :class="importMode === 'pmb' ? 'bg-white text-teal-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'"
+                        >
+                            CSV Database PMB
+                        </button>
+                    </div>
+
+                    <div x-show="importMode === 'pmb'" x-cloak class="p-3.5 rounded-2xl bg-teal-50 border border-teal-200 text-teal-900 text-xs text-left space-y-1">
+                        <div class="font-bold flex items-center gap-1.5">
+                            <span>Mode Import CSV dari Database PMB Aktif</span>
+                        </div>
+                        <p class="text-[11px] text-teal-800">
+                            Unggah file <code class="px-1 py-0.5 bg-white/80 rounded">.csv</code> hasil export dari menu <strong>Data Pendaftar PMB</strong>. Di langkah pratinjau nanti, Anda dapat mengatur <strong>Tipe Prospek</strong> (khusus import PMB) dan data otomatis disimpan ke tabel <strong>users</strong> &amp; <strong>prospeks</strong>.
+                        </p>
+                    </div>
+
                     {{-- Dropzone --}}
                     <div 
                         class="border-2 border-dashed rounded-2xl p-6 sm:p-8 text-center transition flex flex-col items-center justify-center cursor-pointer"
@@ -187,6 +217,8 @@
                             <div>
                                 <label class="text-[11px] font-semibold text-slate-600 mb-1 block">Sumber Prospek (Default)</label>
                                 <select x-model="defaultSource" class="w-full text-xs px-3 py-2 rounded-xl border border-slate-200 bg-white font-medium focus:ring-2 focus:ring-indigo-500/20">
+                                    <option value="Import CSV PMB">Import CSV PMB</option>
+                                    <option value="Website PMB">Website PMB</option>
                                     <option value="Google Sheets Import">Google Sheets Import</option>
                                     <option value="MGBK/Miniclass">MGBK/Miniclass</option>
                                     <option value="Pameran/Expo/University Day">Pameran/Expo/University Day</option>
@@ -206,6 +238,8 @@
                                     <option value="PROSPEK">PROSPEK (Tahap 3)</option>
                                     <option value="HOT PROSPEK">HOT PROSPEK (Tahap 4)</option>
                                     <option value="FORMULIR">FORMULIR (Tahap 5)</option>
+                                    <option value="BERKAS">BERKAS (Tahap 6)</option>
+                                    <option value="LUNAS">LUNAS (Tahap 7)</option>
                                 </select>
                             </div>
                             <div>
@@ -222,6 +256,33 @@
                                     <option value="skip">Lewati Baris Tanpa No. WA</option>
                                     <option value="import_valid_name">Tetap Impor Jika Ada Nama (No. WA Kosong)</option>
                                 </select>
+                            </div>
+                        </div>
+
+                        {{-- Setting Khusus Import Data PMB Only --}}
+                        <div x-show="importMode === 'pmb'" x-cloak class="mt-3 pt-3 border-t border-teal-200/80 bg-teal-50/70 p-3.5 rounded-xl space-y-3">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-bold text-teal-900">Setting Khusus Import Data PMB</span>
+                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-100 text-teal-800">Khusus Data PMB Only</span>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                                <div>
+                                    <label class="text-[11px] font-semibold text-teal-900 mb-1 block">Setting Tipe Prospek (Untuk Data PMB)</label>
+                                    <select x-model="defaultType" class="w-full text-xs px-3 py-2 rounded-xl border border-teal-200 bg-white font-semibold text-slate-800 focus:ring-2 focus:ring-teal-500/20">
+                                        <option value="Individu">Individu (Siswa Langsung / Mandiri)</option>
+                                        <option value="Sekolah">Sekolah (SMA/SMK/MA)</option>
+                                        <option value="Corporate">Corporate / Perusahaan</option>
+                                    </select>
+                                </div>
+                                <div class="pt-1 sm:pt-4">
+                                    <label class="flex items-start gap-2.5 cursor-pointer">
+                                        <input type="checkbox" x-model="createPmbUser" class="mt-0.5 rounded border-teal-300 text-teal-600 focus:ring-teal-500">
+                                        <span class="text-[11px] text-teal-900 leading-snug">
+                                            <strong>Simpan ke tabel Users (role Camaba) &amp; Prospeks</strong><br>
+                                            <span class="text-teal-700">Akun login otomatis dibuat (password default: No. Registrasi / No. WA) dan ditautkan ke <code class="bg-white/80 px-1 rounded">user_id</code>.</span>
+                                        </span>
+                                    </label>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -321,13 +382,17 @@
                     </div>
                     <div>
                         <h4 class="text-lg font-bold text-slate-900">Import Data Prospek Berhasil!</h4>
-                        <p class="text-xs text-slate-500 mt-1">Data telah berhasil dimasukkan ke dalam database dan langsung dapat Anda kelola.</p>
+                        <p class="text-xs text-slate-500 mt-1" x-text="importResult.message || 'Data telah berhasil dimasukkan ke dalam database dan langsung dapat Anda kelola.'"></p>
                     </div>
 
-                    <div class="max-w-md mx-auto grid grid-cols-3 gap-3 text-center pt-2">
+                    <div class="max-w-lg mx-auto grid gap-3 text-center pt-2" :class="importMode === 'pmb' ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'">
                         <div class="p-3 bg-emerald-50 rounded-2xl border border-emerald-100">
                             <span class="text-xl font-bold text-emerald-700 block" x-text="importResult.imported_count || 0"></span>
-                            <span class="text-[11px] text-emerald-800 font-semibold">Berhasil Ditambah</span>
+                            <span class="text-[11px] text-emerald-800 font-semibold">Prospek Ditambah</span>
+                        </div>
+                        <div x-show="importMode === 'pmb'" x-cloak class="p-3 bg-teal-50 rounded-2xl border border-teal-100">
+                            <span class="text-xl font-bold text-teal-700 block" x-text="importResult.users_created_count || 0"></span>
+                            <span class="text-[11px] text-teal-800 font-semibold">Akun User Dibuat</span>
                         </div>
                         <div class="p-3 bg-amber-50 rounded-2xl border border-amber-100">
                             <span class="text-xl font-bold text-amber-700 block" x-text="importResult.skipped_count || 0"></span>
@@ -335,7 +400,7 @@
                         </div>
                         <div class="p-3 bg-blue-50 rounded-2xl border border-blue-100">
                             <span class="text-xl font-bold text-blue-700 block" x-text="importResult.updated_count || 0"></span>
-                            <span class="text-[11px] text-blue-800 font-semibold">Catatan Diperbarui</span>
+                            <span class="text-[11px] text-blue-800 font-semibold">Data Diperbarui</span>
                         </div>
                     </div>
                 </div>
@@ -420,6 +485,8 @@
     function modalImportProspekData() {
         return {
             step: 1,
+            importMode: 'general',
+            createPmbUser: true,
             isDragging: false,
             isUploading: false,
             isProcessing: false,
@@ -434,6 +501,22 @@
             onDuplicate: 'skip',
             importIncomplete: 'skip',
             importResult: {},
+
+            setImportMode(mode) {
+                this.importMode = mode === 'pmb' ? 'pmb' : 'general';
+                this.step = 1;
+                this.errorMessage = null;
+                if (this.importMode === 'pmb') {
+                    this.defaultSource = 'Import CSV PMB';
+                    this.defaultStatus = 'FORMULIR';
+                    this.defaultType = 'Individu';
+                    this.createPmbUser = true;
+                } else {
+                    this.defaultSource = 'Google Sheets Import';
+                    this.defaultStatus = 'BARU';
+                    this.defaultType = 'Individu';
+                }
+            },
 
             get calculateImportCount() {
                 let count = this.previewData.valid_count || 0;
@@ -500,6 +583,13 @@
                         });
                     }
 
+                    if (this.previewData.is_pmb_csv) {
+                        this.importMode = 'pmb';
+                        this.defaultSource = 'Import CSV PMB';
+                        this.defaultStatus = 'FORMULIR';
+                        this.createPmbUser = true;
+                    }
+
                     this.step = 2;
                 } catch (err) {
                     this.errorMessage = err.message || 'Terjadi kesalahan saat mengunggah berkas.';
@@ -523,12 +613,14 @@
                         },
                         body: JSON.stringify({
                             token: this.previewData.token,
+                            import_mode: this.importMode,
+                            create_pmb_user: this.importMode === 'pmb' ? this.createPmbUser : false,
                             mapping: this.columnMappings,
                             on_duplicate: this.onDuplicate,
                             import_incomplete: this.importIncomplete,
                             default_source: this.defaultSource,
                             default_status: this.defaultStatus,
-                            default_type: this.defaultType
+                            default_type: this.importMode === 'pmb' ? this.defaultType : 'Individu'
                         })
                     });
 

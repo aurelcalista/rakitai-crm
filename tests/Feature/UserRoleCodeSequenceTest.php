@@ -94,5 +94,48 @@ class UserRoleCodeSequenceTest extends TestCase
             'status' => 'Aktif',
         ]);
         $this->assertEquals("{$ymPrefix}E001", $eo1->kode);
+
+        // Create Camaba 1 (uses dedicated M prefix so it does not collide with CS)
+        $camaba1 = User::create([
+            'name' => 'Camaba One',
+            'email' => 'camaba1@cic.ac.id',
+            'password' => bcrypt('password'),
+            'role' => 'Camaba',
+            'status' => 'Aktif',
+        ]);
+        $this->assertEquals("{$ymPrefix}M001", $camaba1->kode);
+    }
+
+    public function test_user_code_sequence_handles_four_digit_sequences_above_999()
+    {
+        $ymPrefix = date('ym');
+
+        User::create([
+            'kode' => "{$ymPrefix}C999",
+            'name' => 'Existing 999',
+            'email' => 'c999@cic.ac.id',
+            'password' => bcrypt('password'),
+            'role' => 'CS',
+            'status' => 'Aktif',
+        ]);
+
+        User::create([
+            'kode' => "{$ymPrefix}C1000",
+            'name' => 'Existing 1000',
+            'email' => 'c1000@cic.ac.id',
+            'password' => bcrypt('password'),
+            'role' => 'CS',
+            'status' => 'Aktif',
+        ]);
+
+        $nextCs = User::create([
+            'name' => 'Next CS 1001',
+            'email' => 'c1001@cic.ac.id',
+            'password' => bcrypt('password'),
+            'role' => 'CS',
+            'status' => 'Aktif',
+        ]);
+
+        $this->assertEquals("{$ymPrefix}C1001", $nextCs->kode);
     }
 }

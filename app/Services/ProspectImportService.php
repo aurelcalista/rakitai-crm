@@ -13,6 +13,7 @@ use App\Support\WhatsAppHelper;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -24,20 +25,33 @@ class ProspectImportService
      * Recognized CRM Target Fields.
      */
     public const CRM_FIELDS = [
-        'name'          => 'Nama Lengkap / PIC (Wajib)',
-        'whatsapp'      => 'Nomor WhatsApp Prospek (Wajib)',
-        'wa_ortu'       => 'Nomor WhatsApp Orang Tua',
-        'type'          => 'Tipe Prospek (Individu/Sekolah/Corporate)',
-        'sekolah_name'  => 'Asal Sekolah / Kampus',
-        'asal_kelas'    => 'Kelas / Jurusan / Angkatan',
-        'prodi_name'    => 'Program Studi / Minat Studi',
-        'category'      => 'Kategori / Program (S1/S2/B2C)',
-        'kelas'         => 'Kelas Perkuliahan (Reguler/Karyawan)',
-        'source'        => 'Sumber Prospek (Leads Source)',
-        'status'        => 'Status Prospek Awal',
-        'notes'         => 'Catatan Khusus (Notes)',
-        'extra_to_notes'=> 'Simpan ke Catatan Tambahan',
-        'ignore'        => 'Abaikan Kolom Ini',
+        'name'              => 'Nama Lengkap / PIC (Wajib)',
+        'whatsapp'          => 'Nomor WhatsApp Prospek (Wajib)',
+        'wa_ortu'           => 'Nomor WhatsApp Orang Tua',
+        'email'             => 'Email (Akun User & Prospek)',
+        'no_registrasi'     => 'No. Registrasi PMB',
+        'type'              => 'Tipe Prospek (Individu/Sekolah/Corporate)',
+        'sekolah_name'      => 'Asal Sekolah / Kampus',
+        'asal_kelas'        => 'Kelas / Jurusan / Angkatan',
+        'prodi_name'        => 'Program Studi / Minat Studi',
+        'prodi_2_name'      => 'Program Studi Pilihan 2',
+        'tahun_akademik'    => 'Tahun Akademik',
+        'gelombang'         => 'Gelombang Pendaftaran',
+        'agent'             => 'Agent / Referral',
+        'status_formulir'   => 'Status Formulir PMB',
+        'status_berkas'     => 'Status Berkas PMB',
+        'status_ujian'      => 'Status Ujian PMB',
+        'password'          => 'Password Akun User (PMB)',
+        'user_role'         => 'Role Akun User (PMB)',
+        'user_status'       => 'Status Akun User (PMB)',
+        'email_verified_at' => 'Waktu Verifikasi Email (PMB)',
+        'category'          => 'Kategori / Program (S1/S2/B2C)',
+        'kelas'             => 'Kelas Perkuliahan (Reguler/Karyawan)',
+        'source'            => 'Sumber Prospek (Leads Source)',
+        'status'            => 'Status Prospek Awal',
+        'notes'             => 'Catatan Khusus (Notes)',
+        'extra_to_notes'    => 'Simpan ke Catatan Tambahan',
+        'ignore'            => 'Abaikan Kolom Ini',
     ];
 
     /**
@@ -45,9 +59,10 @@ class ProspectImportService
      */
     protected function normalizeHeader(string $header): string
     {
-        // Strip BOM, numbers with dots like "1. ", trim, lowercase
+        // Strip BOM, numbers with dots like "1. ", underscores, trim, lowercase
         $h = preg_replace('/^\xEF\xBB\xBF/', '', $header);
         $h = preg_replace('/^[0-9]+[\.\)]\s*/', '', $h);
+        $h = str_replace('_', ' ', $h);
         $h = trim(preg_replace('/\s+/', ' ', $h));
         return strtolower($h);
     }
@@ -55,13 +70,42 @@ class ProspectImportService
     /**
      * Heuristic auto-mapping from raw column header to CRM field.
      */
-    public function detectFieldMapping(string $header): string
+    public function detectFieldMapping(string $header, bool $isPmbUsersTable = false): string
     {
         $clean = $this->normalizeHeader($header);
 
+        // Ignore row numbering, database internal IDs, timestamps, tokens, and unused PMB fields
+        if (in_array($clean, ['no', 'no.', '#', 'id', 'remember token', 'created at', 'updated at', 'minat kuliah', 'minat miniclass', 'miniclass'], true)) {
+            return 'ignore';
+        }
+
+        // User-table specific fields for PMB database exports
+        if ($clean === 'password') {
+            return 'password';
+        }
+        if ($clean === 'email verified at') {
+            return 'email_verified_at';
+        }
+        if ($clean === 'role') {
+            return 'user_role';
+        }
+        if ($isPmbUsersTable && $clean === 'status') {
+            return 'user_status';
+        }
+
+        // PMB Registration Number
+        if (preg_match('/^(no\.?\s*registrasi|nomor\s*registrasi|no\.?\s*pendaftaran)$/i', $clean)) {
+            return 'no_registrasi';
+        }
+
+        // Exact Email (keep "Alamat Email" / "Email Tambahan" in extra_to_notes for general spreadsheets)
+        if (in_array($clean, ['email', 'e-mail', 'email pendaftar', 'email camaba'], true)) {
+            return 'email';
+        }
+
         // Name
-        if (preg_match('/^(nama\s*leads|nama\s*lengkap|nama\s*siswa|nama\s*mhs|nama\s*calon|full\s*name|nama\s*pic|nama)$/i', $clean) ||
-            in_array($clean, ['nama leads', 'nama lengkap', 'nama siswa', 'nama', 'pic', 'leads', 'full name'])) {
+        if (preg_match('/^(nama\s*leads|nama\s*lengkap|nama\s*siswa|nama\s*mhs|nama\s*calon|full\s*name|nama\s*pic|nama|name)$/i', $clean) ||
+            in_array($clean, ['nama leads', 'nama lengkap', 'nama siswa', 'nama', 'name', 'pic', 'leads', 'full name'])) {
             return 'name';
         }
 
@@ -71,7 +115,7 @@ class ProspectImportService
         }
 
         // WhatsApp / Phone
-        if (preg_match('/^(phone|no\s*wa|nomor\s*whatsapp|whatsapp|no\s*hp|nomorhpaktif|telepon|handphone|kontak|no\s*telepon|whatsapp\s*link|wa\.me|no\s*telp)$/i', $clean) ||
+        if (preg_match('/^(phone|no\s*wa|nomor\s*whatsapp|whatsapp|no\s*hp|no\s*hp\s*\/\s*whatsapp|nomorhpaktif|telepon|handphone|kontak|no\s*telepon|whatsapp\s*link|wa\.me|no\s*telp)$/i', $clean) ||
             preg_match('/(whatsapp|wa\.me|no\s*wa|nomor\s*wa|no\s*hp|nomor\s*hp|phone)/i', $clean)) {
             return 'whatsapp';
         }
@@ -86,9 +130,34 @@ class ProspectImportService
             return 'asal_kelas';
         }
 
+        // Program Studi Pilihan 2 (check before Pilihan 1 so it does not overwrite prodi_name)
+        if (preg_match('/(program\s*studi\s*pilihan\s*2|prodi\s*pilihan\s*2|pilihan\s*prodi\s*2|pilihan\s*2)/i', $clean)) {
+            return 'prodi_2_name';
+        }
+
         // Minat Studi / Program Studi
         if (preg_match('/(minat\s*studi|minat\s*prodi|program\s*studi\s*yang\s*diminati|program\s*studi|prodi|lulusan\s*program\s*studi|mini\s*boothcamp\s*pilihanmu|pilihan\s*prodi|konsentrasi)/i', $clean)) {
             return 'prodi_name';
+        }
+
+        // Tahun Akademik, Gelombang, Agent, & Status PMB
+        if (in_array($clean, ['tahun akademik', 'ta'], true)) {
+            return 'tahun_akademik';
+        }
+        if (in_array($clean, ['gelombang', 'gelombang pendaftaran'], true)) {
+            return 'gelombang';
+        }
+        if (preg_match('/^(agent|agent\s*\/\s*referral|referral)$/i', $clean)) {
+            return 'agent';
+        }
+        if ($clean === 'status formulir') {
+            return 'status_formulir';
+        }
+        if ($clean === 'status berkas') {
+            return 'status_berkas';
+        }
+        if ($clean === 'status ujian') {
+            return 'status_ujian';
         }
 
         // Sumber Leads / Info
@@ -192,12 +261,15 @@ class ProspectImportService
             array_pop($rawHeaders);
         }
 
+        $isPmbUsersTable = $this->detectPmbUsersTableCsv($rawHeaders);
+        $isPmbCsv = $isPmbUsersTable || $this->detectPmbCsv($rawHeaders);
+
         // Detect mappings
         $detectedMapping = [];
         $unmappedCount = 0;
         foreach ($rawHeaders as $idx => $h) {
             $title = $h !== '' ? $h : 'Kolom ' . ($idx + 1);
-            $mappedField = $this->detectFieldMapping($title);
+            $mappedField = $this->detectFieldMapping($title, $isPmbUsersTable);
             $detectedMapping[$idx] = [
                 'index'        => $idx,
                 'header'       => $title,
@@ -316,6 +388,7 @@ class ProspectImportService
             'token'           => $token,
             'file_name'       => $file->getClientOriginalName(),
             'temp_file'       => 'temp_imports/' . $fileName,
+            'is_pmb_csv'      => $isPmbCsv,
             'headers'         => array_values($detectedMapping),
             'total_rows'      => count($dataRows),
             'data_rows'       => $dataRows,
@@ -326,6 +399,7 @@ class ProspectImportService
         return [
             'token'           => $token,
             'file_name'       => $file->getClientOriginalName(),
+            'is_pmb_csv'      => $isPmbCsv,
             'total_rows'      => count($dataRows),
             'valid_count'     => $validCount,
             'duplicate_count' => $duplicateCount,
@@ -540,6 +614,145 @@ class ProspectImportService
     }
 
     /**
+     * Detect whether the uploaded CSV comes directly from the PMB `users` table export.
+     */
+    protected function detectPmbUsersTableCsv(array $rawHeaders): bool
+    {
+        $normalized = array_map(fn($h) => $this->normalizeHeader((string) $h), $rawHeaders);
+        $hasEmail = in_array('email', $normalized, true);
+        $hasPhone = in_array('no hp', $normalized, true) || in_array('no wa', $normalized, true) || in_array('whatsapp', $normalized, true);
+        $hasUserMarkers = in_array('password', $normalized, true)
+            || in_array('remember token', $normalized, true)
+            || in_array('email verified at', $normalized, true)
+            || (in_array('role', $normalized, true) && in_array('asal sekolah', $normalized, true));
+
+        return $hasEmail && $hasPhone && $hasUserMarkers;
+    }
+
+    /**
+     * Detect whether the uploaded spreadsheet matches the PMB export CSV format.
+     */
+    protected function detectPmbCsv(array $rawHeaders): bool
+    {
+        if ($this->detectPmbUsersTableCsv($rawHeaders)) {
+            return true;
+        }
+
+        $normalized = array_map(fn($h) => $this->normalizeHeader((string) $h), $rawHeaders);
+        $hasNoReg = in_array('no registrasi', $normalized, true) || in_array('nomor registrasi', $normalized, true);
+        $hasPmbStatus = in_array('status formulir', $normalized, true)
+            || in_array('status berkas', $normalized, true)
+            || in_array('status ujian', $normalized, true)
+            || in_array('program studi pilihan 1', $normalized, true);
+
+        return $hasNoReg && $hasPmbStatus;
+    }
+
+    /**
+     * Strip placeholder strings exported by PMB CSV (e.g. '-', '- Belum Pilih', 'Tanpa Agent').
+     */
+    protected function cleanPmbPlaceholder(?string $value, array $extraPlaceholders = []): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+        $trimmed = trim($value);
+        $placeholders = array_merge(['', '-', '- belum pilih', '- data lama'], array_map('strtolower', $extraPlaceholders));
+        if (in_array(strtolower($trimmed), $placeholders, true)) {
+            return null;
+        }
+        return $trimmed;
+    }
+
+    /**
+     * Find an existing Camaba User by email/phone or create one for PMB CSV import.
+     */
+    protected function resolveOrCreateCamabaUser(
+        string $name,
+        ?string $email,
+        ?string $phone,
+        ?string $noRegistrasi,
+        ?string $agent,
+        bool &$wasCreated,
+        ?string $rawPassword = null,
+        ?string $userStatus = null,
+        ?string $emailVerifiedAt = null
+    ): ?User {
+        $wasCreated = false;
+
+        $resolvedEmail = $email && filter_var($email, FILTER_VALIDATE_EMAIL)
+            ? strtolower(trim($email))
+            : null;
+
+        if (!$resolvedEmail) {
+            $digits = $phone ? preg_replace('/[^0-9]/', '', $phone) : '';
+            $fallbackLocal = $digits ?: ($noRegistrasi ? Str::slug($noRegistrasi, '') : '');
+            if ($fallbackLocal === '') {
+                return null;
+            }
+            $resolvedEmail = strtolower($fallbackLocal) . '@pmb.cic.ac.id';
+        }
+
+        $existing = User::where('role', 'Camaba')
+            ->whereRaw('LOWER(email) = ?', [$resolvedEmail])
+            ->first();
+
+        if ($existing) {
+            $updates = [];
+            if (empty($existing->phone) && $phone) {
+                $updates['phone'] = $phone;
+            }
+            if (empty($existing->agent) && $agent) {
+                $updates['agent'] = $agent;
+            }
+            if (!empty($updates)) {
+                $existing->update($updates);
+            }
+            return $existing;
+        }
+
+        $cleanPassword = $this->cleanPmbPlaceholder($rawPassword);
+        if ($cleanPassword) {
+            $isAlreadyHashed = str_starts_with($cleanPassword, '$2y$')
+                || str_starts_with($cleanPassword, '$2b$')
+                || str_starts_with($cleanPassword, '$argon2');
+            $passwordValue = $isAlreadyHashed ? $cleanPassword : Hash::make($cleanPassword);
+        } else {
+            $passwordValue = Hash::make($noRegistrasi ?: ($phone ?: 'PmbUcic123!'));
+        }
+
+        $normalizedStatus = 'Aktif';
+        if ($userStatus !== null) {
+            $stLower = strtolower(trim($userStatus));
+            if (in_array($stLower, ['nonaktif', 'inactive', '0', 'suspended'], true)) {
+                $normalizedStatus = 'Nonaktif';
+            }
+        }
+
+        $created = User::create([
+            'name'     => $name,
+            'email'    => $resolvedEmail,
+            'phone'    => $phone,
+            'role'     => 'Camaba',
+            'status'   => $normalizedStatus,
+            'agent'    => $agent,
+            'password' => $passwordValue,
+        ]);
+
+        if ($emailVerifiedAt && !in_array(strtolower(trim($emailVerifiedAt)), ['null', '-', ''], true)) {
+            try {
+                $created->email_verified_at = \Carbon\Carbon::parse($emailVerifiedAt);
+                $created->save();
+            } catch (\Throwable $e) {
+                // Ignore invalid timestamp format
+            }
+        }
+
+        $wasCreated = true;
+        return $created;
+    }
+
+    /**
      * Execute Mass Import based on user confirmed mappings and parameters.
      */
     public function executeImport(array $payload, User $user): array
@@ -556,12 +769,18 @@ class ProspectImportService
             throw new \RuntimeException('Data berkas import tidak valid atau kosong.');
         }
 
+        $importMode       = ($payload['import_mode'] ?? 'general') === 'pmb' ? 'pmb' : 'general';
+        $isPmbMode        = $importMode === 'pmb';
+        $createPmbUser    = $isPmbMode && filter_var($payload['create_pmb_user'] ?? true, FILTER_VALIDATE_BOOLEAN);
         $customMapping    = $payload['mapping'] ?? []; // ['col_idx' => 'target_field']
         $onDuplicate      = $payload['on_duplicate'] ?? 'skip'; // 'skip', 'update', or 'import_all'
         $importIncomplete = ($payload['import_incomplete'] ?? 'skip') === 'import_valid_name'; // true: import rows with name even if phone empty
-        $defaultSource    = trim($payload['default_source'] ?? 'Google Sheets Import') ?: 'Google Sheets Import';
-        $defaultStatus    = strtoupper(trim($payload['default_status'] ?? 'BARU')) ?: 'BARU';
-        $defaultType      = in_array($payload['default_type'] ?? '', ['Individu', 'Sekolah', 'Corporate']) ? $payload['default_type'] : 'Individu';
+        $defaultSource    = trim($payload['default_source'] ?? ($isPmbMode ? 'Import CSV PMB' : 'Google Sheets Import')) ?: ($isPmbMode ? 'Import CSV PMB' : 'Google Sheets Import');
+        $defaultStatus    = strtoupper(trim($payload['default_status'] ?? ($isPmbMode ? 'FORMULIR' : 'BARU'))) ?: ($isPmbMode ? 'FORMULIR' : 'BARU');
+        // Setting tipe prospek hanya berlaku untuk import data dari PMB
+        $defaultType      = $isPmbMode && in_array($payload['default_type'] ?? '', ['Individu', 'Sekolah', 'Corporate'], true)
+            ? $payload['default_type']
+            : 'Individu';
 
         // Stage number
         $stageNumber = Prospek::STAGES[$defaultStatus] ?? 1;
@@ -570,18 +789,28 @@ class ProspectImportService
         $academicYearId = $taAktif?->id;
         $tahunAkademik  = $taAktif?->nama ?? '2026/2027';
 
-        $importedCount = 0;
-        $skippedCount  = 0;
-        $updatedCount  = 0;
-        $invalidCount  = 0;
-        $errors        = [];
+        $importedCount     = 0;
+        $skippedCount      = 0;
+        $updatedCount      = 0;
+        $invalidCount      = 0;
+        $usersCreatedCount = 0;
+        $errors            = [];
 
-        $existingProspeksMap = Prospek::whereNotNull('whatsapp')->get(['id', 'whatsapp', 'notes'])->keyBy('whatsapp');
+        $existingProspeksMap = Prospek::whereNotNull('whatsapp')
+            ->get(['id', 'user_id', 'whatsapp', 'email', 'no_registrasi', 'sekolah_id', 'wilayah_id', 'notes', 'status'])
+            ->keyBy('whatsapp');
+
+        $existingByNoRegMap = $isPmbMode
+            ? Prospek::whereNotNull('no_registrasi')
+                ->get(['id', 'user_id', 'whatsapp', 'email', 'no_registrasi', 'sekolah_id', 'wilayah_id', 'notes', 'status'])
+                ->keyBy('no_registrasi')
+            : collect();
 
         DB::transaction(function () use (
-            $meta, $customMapping, $onDuplicate, $importIncomplete, $defaultSource, $defaultStatus,
+            $meta, $isPmbMode, $createPmbUser, $customMapping, $onDuplicate, $importIncomplete, $defaultSource, $defaultStatus,
             $defaultType, $stageNumber, $academicYearId, $tahunAkademik,
-            $user, &$importedCount, &$skippedCount, &$updatedCount, &$invalidCount, &$errors, $existingProspeksMap
+            $user, &$importedCount, &$skippedCount, &$updatedCount, &$invalidCount, &$usersCreatedCount, &$errors,
+            $existingProspeksMap, $existingByNoRegMap
         ) {
             $seenInBatch = [];
 
@@ -590,18 +819,31 @@ class ProspectImportService
 
                 // 1. Map values according to confirmed mapping
                 $mapped = [
-                    'name'         => null,
-                    'whatsapp'     => null,
-                    'wa_ortu'      => null,
-                    'type'         => $defaultType,
-                    'sekolah_name' => null,
-                    'asal_kelas'   => null,
-                    'prodi_name'   => null,
-                    'category'     => null,
-                    'kelas'        => 'Reguler',
-                    'source'       => $defaultSource,
-                    'status'       => $defaultStatus,
-                    'notes'        => null,
+                    'name'              => null,
+                    'whatsapp'          => null,
+                    'wa_ortu'           => null,
+                    'email'             => null,
+                    'no_registrasi'     => null,
+                    'type'              => $defaultType,
+                    'sekolah_name'      => null,
+                    'asal_kelas'        => null,
+                    'prodi_name'        => null,
+                    'prodi_2_name'      => null,
+                    'tahun_akademik'    => null,
+                    'gelombang'         => null,
+                    'agent'             => null,
+                    'status_formulir'   => null,
+                    'status_berkas'     => null,
+                    'status_ujian'      => null,
+                    'password'          => null,
+                    'user_role'         => null,
+                    'user_status'       => null,
+                    'email_verified_at' => null,
+                    'category'          => null,
+                    'kelas'             => $isPmbMode ? null : 'Reguler',
+                    'source'            => $defaultSource,
+                    'status'            => $defaultStatus,
+                    'notes'             => null,
                 ];
 
                 $unmappedDetails = [];
@@ -647,72 +889,138 @@ class ProspectImportService
                     }
                 }
 
-                // 3. Handle Duplicate
-                if (!empty($cleanPhone)) {
-                    $existing = $existingProspeksMap->get($cleanPhone);
-                    if ($existing || isset($seenInBatch[$cleanPhone])) {
-                        if ($onDuplicate === 'import_all') {
-                            // Proceed: User explicitly wants to import all duplicates as new prospect records
-                        } elseif ($onDuplicate === 'update' && $existing) {
-                            $updateData = [];
+                // Clean PMB-specific fields (leave missing CRM values as null)
+                $rawEmail = $this->cleanPmbPlaceholder($mapped['email']);
+                $cleanEmail = ($rawEmail && filter_var($rawEmail, FILTER_VALIDATE_EMAIL)) ? strtolower($rawEmail) : null;
+                $cleanNoReg = $this->cleanPmbPlaceholder($mapped['no_registrasi']);
+                $cleanAgent = $this->cleanPmbPlaceholder($mapped['agent'], ['Tanpa Agent', 'null']);
+                $cleanGelombang = $this->cleanPmbPlaceholder($mapped['gelombang'], ['null']);
+                $cleanTaNama = $this->cleanPmbPlaceholder($mapped['tahun_akademik'], ['null']) ?: $tahunAkademik;
+                $rowTaModel = $cleanTaNama ? TahunAkademik::where('nama', $cleanTaNama)->first() : null;
+                $rowAcademicYearId = $rowTaModel?->id ?? $academicYearId;
+                $cleanProdi1 = $this->cleanPmbPlaceholder($mapped['prodi_name'], ['null']);
+                $cleanProdi2 = $this->cleanPmbPlaceholder($mapped['prodi_2_name'], ['null']);
+                $statusFormulir = $this->cleanPmbPlaceholder($mapped['status_formulir'], ['null']) ?: 'Belum Isi';
+                $statusBerkas   = $this->cleanPmbPlaceholder($mapped['status_berkas'], ['null']) ?: 'Belum Upload';
+                $statusUjian    = $this->cleanPmbPlaceholder($mapped['status_ujian'], ['null']) ?: 'Belum Mengerjakan';
+                $cleanPassword  = $this->cleanPmbPlaceholder($mapped['password'], ['null']);
+                $cleanUserStatus = $this->cleanPmbPlaceholder($mapped['user_status'], ['null']);
+                $cleanEmailVerifiedAt = $this->cleanPmbPlaceholder($mapped['email_verified_at'], ['null']);
 
-                            // Check school resolution for updating existing prospect
-                            $dupSchoolName = !empty($mapped['sekolah_name']) ? trim($mapped['sekolah_name']) : null;
-                            if (empty($dupSchoolName) && !empty($mapped['source']) && preg_match('/(smk|sma|smp|man|mts|sekolah|school|universitas|kampus)/i', $mapped['source'])) {
-                                $dupSchoolName = trim($mapped['source']);
-                            }
-                            if ($dupSchoolName && empty($existing->sekolah_id)) {
-                                $resolvedSchId = $this->resolveSekolahId($dupSchoolName);
-                                if ($resolvedSchId) {
-                                    $updateData['sekolah_id'] = $resolvedSchId;
-                                    $schModel = $this->cachedSchools?->firstWhere('id', $resolvedSchId) ?? Sekolah::find($resolvedSchId);
-                                    if (empty($existing->wilayah_id) && $schModel?->wilayah_id) {
-                                        $updateData['wilayah_id'] = $schModel->wilayah_id;
-                                    }
+                // 3. Handle Duplicate
+                $existing = !empty($cleanPhone) ? $existingProspeksMap->get($cleanPhone) : null;
+                if (!$existing && $isPmbMode && $cleanNoReg) {
+                    $existing = $existingByNoRegMap->get($cleanNoReg);
+                }
+                $isBatchDuplicate = !empty($cleanPhone) && isset($seenInBatch[$cleanPhone]);
+
+                if ($existing || $isBatchDuplicate) {
+                    if ($onDuplicate === 'import_all') {
+                        // Proceed: User explicitly wants to import all duplicates as new prospect records
+                    } elseif ($onDuplicate === 'update' && $existing) {
+                        $updateData = [];
+
+                        if ($isPmbMode && $createPmbUser && empty($existing->user_id)) {
+                            $userWasCreated = false;
+                            $camabaUser = $this->resolveOrCreateCamabaUser(
+                                $cleanName,
+                                $cleanEmail,
+                                $cleanPhone,
+                                $cleanNoReg,
+                                $cleanAgent,
+                                $userWasCreated,
+                                $cleanPassword,
+                                $cleanUserStatus,
+                                $cleanEmailVerifiedAt
+                            );
+                            if ($camabaUser) {
+                                $updateData['user_id'] = $camabaUser->id;
+                                if ($userWasCreated) {
+                                    $usersCreatedCount++;
                                 }
                             }
+                        }
 
-                            // Append new notes to existing prospect
-                            $extraNote = !empty($unmappedDetails) ? "\n[Import Massal " . date('d/m/Y') . "]: " . implode(' | ', $unmappedDetails) : '';
-                            if ($extraNote) {
-                                $updateData['notes'] = trim(($existing->notes ?? '') . $extraNote);
+                        // Check school resolution for updating existing prospect
+                        $dupSchoolName = $this->cleanPmbPlaceholder($mapped['sekolah_name']);
+                        if (empty($dupSchoolName) && !empty($mapped['source']) && preg_match('/(smk|sma|smp|man|mts|sekolah|school|universitas|kampus)/i', $mapped['source'])) {
+                            $dupSchoolName = trim($mapped['source']);
+                        }
+                        if ($dupSchoolName && empty($existing->sekolah_id)) {
+                            $resolvedSchId = $this->resolveSekolahId($dupSchoolName);
+                            if ($resolvedSchId) {
+                                $updateData['sekolah_id'] = $resolvedSchId;
+                                $schModel = $this->cachedSchools?->firstWhere('id', $resolvedSchId) ?? Sekolah::find($resolvedSchId);
+                                if (empty($existing->wilayah_id) && $schModel?->wilayah_id) {
+                                    $updateData['wilayah_id'] = $schModel->wilayah_id;
+                                }
                             }
+                        }
 
-                            if (!empty($updateData)) {
-                                $existing->update($updateData);
-                                ProspekTimeline::create([
-                                    'prospek_id'   => $existing->id,
-                                    'user_id'      => $user->id,
-                                    'title'        => 'Update Import Spreadsheet',
-                                    'notes'        => 'Data catatan/sekolah diperbarui via import massal Google Sheets oleh CS ' . $user->name,
-                                    'status_after' => $existing->status,
-                                    'time'         => now(),
-                                ]);
-                                $updatedCount++;
-                            } else {
-                                $skippedCount++;
+                        if ($isPmbMode) {
+                            $updateData['type'] = $defaultType;
+                            if ($cleanEmail && empty($existing->email)) {
+                                $updateData['email'] = $cleanEmail;
                             }
-                            continue;
+                            if ($cleanNoReg && empty($existing->no_registrasi)) {
+                                $updateData['no_registrasi'] = $cleanNoReg;
+                            }
+                            if ($cleanGelombang) {
+                                $updateData['gelombang'] = $cleanGelombang;
+                            }
+                            if ($cleanAgent) {
+                                $updateData['agent'] = $cleanAgent;
+                            }
+                            $updateData['status_formulir'] = $statusFormulir;
+                            $updateData['status_berkas']   = $statusBerkas;
+                            $updateData['status_ujian']    = $statusUjian;
+                        }
+
+                        // Append new notes to existing prospect
+                        $extraNote = !empty($unmappedDetails) ? "\n[Import Massal " . date('d/m/Y') . "]: " . implode(' | ', $unmappedDetails) : '';
+                        if ($extraNote) {
+                            $updateData['notes'] = trim(($existing->notes ?? '') . $extraNote);
+                        }
+
+                        if (!empty($updateData)) {
+                            $existing->update($updateData);
+                            ProspekTimeline::create([
+                                'prospek_id'   => $existing->id,
+                                'user_id'      => $user->id,
+                                'title'        => $isPmbMode ? 'Update Import CSV PMB' : 'Update Import Spreadsheet',
+                                'notes'        => ($isPmbMode ? 'Data pendaftar PMB & akun diperbarui via import CSV PMB oleh ' : 'Data catatan/sekolah diperbarui via import massal Google Sheets oleh CS ') . $user->name,
+                                'status_after' => $existing->status,
+                                'time'         => now(),
+                            ]);
+                            $updatedCount++;
                         } else {
                             $skippedCount++;
-                            continue;
                         }
+                        continue;
+                    } else {
+                        $skippedCount++;
+                        continue;
                     }
+                }
+                if (!empty($cleanPhone)) {
                     $seenInBatch[$cleanPhone] = true;
                 }
 
                 // 4. Resolve Relations & Fields
-                $schoolDisplayName = !empty($mapped['sekolah_name']) ? trim($mapped['sekolah_name']) : null;
+                $schoolDisplayName = $this->cleanPmbPlaceholder($mapped['sekolah_name']);
                 if (empty($schoolDisplayName) && !empty($mapped['source']) && preg_match('/(smk|sma|smp|man|mts|sekolah|school|universitas|kampus)/i', $mapped['source'])) {
                     $schoolDisplayName = trim($mapped['source']);
                 }
                 $sekolahId = !empty($schoolDisplayName) ? $this->resolveSekolahId($schoolDisplayName) : null;
                 $sekolahModel = $sekolahId ? ($this->cachedSchools?->firstWhere('id', $sekolahId) ?? Sekolah::find($sekolahId)) : null;
-                $prodiResolution = $this->resolveProdi($mapped['prodi_name']);
+                $prodiResolution = $this->resolveProdi($cleanProdi1);
+                $prodi2Resolution = $this->resolveProdi($cleanProdi2);
 
-                // Type inference
-                $prospectType = $mapped['type'] ?: $defaultType;
-                if ($sekolahId || !empty($schoolDisplayName)) {
+                // Type inference:
+                // - Pada Import CSV PMB: gunakan tipe prospek dari setting khusus PMB (tidak ditimpa otomatis).
+                // - Pada Import Spreadsheet umum: pertahankan auto-inference Sekolah jika ada nama sekolah.
+                $prospectType = $isPmbMode ? $defaultType : ($mapped['type'] ?: $defaultType);
+                if (!$isPmbMode && ($sekolahId || !empty($schoolDisplayName))) {
                     $prospectType = 'Sekolah';
                 }
 
@@ -726,45 +1034,83 @@ class ProspectImportService
                 if (!empty($unmappedDetails)) {
                     $compiledNotesList[] = "[Info Tambahan Spreadsheet]:\n" . implode("\n", array_map(fn($d) => "• " . $d, $unmappedDetails));
                 }
-                $finalNotes = !empty($compiledNotesList) ? implode("\n\n", $compiledNotesList) : 'Data diimpor massal dari Google Sheets / Excel.';
+                $finalNotes = !empty($compiledNotesList)
+                    ? implode("\n\n", $compiledNotesList)
+                    : ($isPmbMode ? null : 'Data diimpor massal dari Google Sheets / Excel.');
 
                 // WhatsApp Ortu
                 $cleanWaOrtu = !empty($mapped['wa_ortu']) ? $this->cleanPhoneNumber($mapped['wa_ortu']) : null;
 
-                // Create Prospect
-                $prospek = Prospek::create([
-                    'name'             => $cleanName,
-                    'pic'              => $cleanName,
-                    'pic_phone'        => $cleanPhone,
-                    'whatsapp'         => $cleanPhone,
-                    'wa_ortu'          => $cleanWaOrtu,
-                    'type'             => $prospectType,
-                    'status'           => $defaultStatus,
-                    'stage_number'     => $stageNumber,
-                    'source'           => $mapped['source'] ?: $defaultSource,
-                    'kelas'            => $mapped['kelas'] ?: 'Reguler',
-                    'sekolah_id'       => $sekolahId,
-                    'asal_kelas'       => $mapped['asal_kelas'] ?: null,
-                    'prodi_id'         => $prodiResolution['prodi_id'],
-                    'prodi_lainnya'    => $prodiResolution['prodi_lainnya'],
-                    'category'         => $mapped['category'] ?: $prodiResolution['category'] ?: ($prospectType === 'Sekolah' ? 'B2B/Sekolah' : 'B2C/Individu'),
-                    'notes'            => $finalNotes,
-                    'cs_id'            => $user->id,
-                    'owner_id'         => $user->id,
-                    'wilayah_id'       => $wilayahId,
-                    'status_takeover'  => 'Sudah Di-takeover',
-                    'takeover_by_id'   => $user->id,
-                    'takeover_at'      => now(),
-                    'academic_year_id' => $academicYearId,
-                    'tahun_akademik'   => $tahunAkademik,
-                ]);
+                // Create/Link Camaba User if PMB mode is active
+                $camabaUser = null;
+                if ($isPmbMode && $createPmbUser) {
+                    $userWasCreated = false;
+                    $camabaUser = $this->resolveOrCreateCamabaUser(
+                        $cleanName,
+                        $cleanEmail,
+                        $cleanPhone,
+                        $cleanNoReg,
+                        $cleanAgent,
+                        $userWasCreated,
+                        $cleanPassword,
+                        $cleanUserStatus,
+                        $cleanEmailVerifiedAt
+                    );
+                    if ($userWasCreated) {
+                        $usersCreatedCount++;
+                    }
+                }
+
+                // Create Prospect (keep missing CRM fields as null on PMB import)
+                $prospekData = [
+                    'user_id'            => $camabaUser?->id,
+                    'name'               => $cleanName,
+                    'pic'                => $cleanName,
+                    'email'              => $cleanEmail,
+                    'pic_phone'          => $cleanPhone,
+                    'whatsapp'           => $cleanPhone,
+                    'wa_ortu'            => $cleanWaOrtu,
+                    'no_registrasi'      => $cleanNoReg,
+                    'type'               => $prospectType,
+                    'status'             => $defaultStatus,
+                    'stage_number'       => $stageNumber,
+                    'source'             => $mapped['source'] ?: $defaultSource,
+                    'kelas'              => $mapped['kelas'] ?: 'Reguler',
+                    'sekolah_id'         => $sekolahId,
+                    'asal_kelas'         => $mapped['asal_kelas'] ?: null,
+                    'prodi_id'           => $prodiResolution['prodi_id'],
+                    'prodi_pilihan_2_id' => $prodi2Resolution['prodi_id'],
+                    'prodi_lainnya'      => $prodiResolution['prodi_lainnya'],
+                    'gelombang'          => $cleanGelombang,
+                    'agent'              => $cleanAgent,
+                    'category'           => $mapped['category'] ?: ($isPmbMode ? null : ($prodiResolution['category'] ?: ($prospectType === 'Sekolah' ? 'B2B/Sekolah' : 'B2C/Individu'))),
+                    'notes'              => $finalNotes,
+                    'cs_id'              => $user->id,
+                    'owner_id'           => $user->id,
+                    'wilayah_id'         => $wilayahId,
+                    'status_takeover'    => 'Sudah Di-takeover',
+                    'takeover_by_id'     => $user->id,
+                    'takeover_at'        => now(),
+                    'academic_year_id'   => $rowAcademicYearId,
+                    'tahun_akademik'     => $cleanTaNama,
+                ];
+
+                if ($isPmbMode) {
+                    $prospekData['status_formulir'] = $statusFormulir;
+                    $prospekData['status_berkas']   = $statusBerkas;
+                    $prospekData['status_ujian']    = $statusUjian;
+                }
+
+                $prospek = Prospek::create($prospekData);
 
                 // Create Initial Timeline Event
                 ProspekTimeline::create([
                     'prospek_id'   => $prospek->id,
                     'user_id'      => $user->id,
-                    'title'        => 'Import Massal Spreadsheet',
-                    'notes'        => "Prospek berhasil diimpor massal dari spreadsheet oleh CS {$user->name}. Sumber: {$prospek->source}.",
+                    'title'        => $isPmbMode ? 'Import CSV PMB' : 'Import Massal Spreadsheet',
+                    'notes'        => $isPmbMode
+                        ? "Data PMB berhasil diimpor ke tabel Users & Prospeks (Tipe: {$prospectType}) oleh {$user->name}."
+                        : "Prospek berhasil diimpor massal dari spreadsheet oleh CS {$user->name}. Sumber: {$prospek->source}.",
                     'status_after' => $prospek->status,
                     'time'         => now(),
                 ]);
@@ -785,13 +1131,19 @@ class ProspectImportService
             // Ignore cleanup errors
         }
 
+        $msg = $isPmbMode
+            ? "Berhasil mengimpor {$importedCount} data prospek PMB dan membuat {$usersCreatedCount} akun user Camaba."
+            : "Berhasil mengimpor {$importedCount} data prospek ke sistem CRM.";
+
         return [
-            'success'        => true,
-            'imported_count' => $importedCount,
-            'skipped_count'  => $skippedCount,
-            'updated_count'  => $updatedCount,
-            'invalid_count'  => $invalidCount,
-            'message'        => "Berhasil mengimpor {$importedCount} data prospek ke sistem CRM.",
+            'success'             => true,
+            'import_mode'         => $importMode,
+            'imported_count'      => $importedCount,
+            'users_created_count' => $usersCreatedCount,
+            'skipped_count'       => $skippedCount,
+            'updated_count'       => $updatedCount,
+            'invalid_count'       => $invalidCount,
+            'message'             => $msg,
         ];
     }
 }

@@ -86,18 +86,22 @@ class User extends Authenticatable
             'admin'        => 'A',
             'eo'           => 'E',
             'data analyst' => 'D',
+            'camaba'       => 'M',
             default        => strtoupper(substr($role, 0, 1)),
         };
 
-        return \Illuminate\Support\Facades\DB::transaction(function () use ($prefixYM, $roleLetter, $role) {
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($prefixYM, $roleLetter) {
+            $prefix = "{$prefixYM}{$roleLetter}";
+
             // Find all matching codes for this role and year-month prefix
-            $matchingCodes = self::where('kode', 'like', "{$prefixYM}{$roleLetter}%")
+            $matchingCodes = self::where('kode', 'like', "{$prefix}%")
                 ->lockForUpdate()
                 ->pluck('kode');
 
             $maxSeq = 0;
+            $pattern = '/^' . preg_quote($prefix, '/') . '(\d+)$/';
             foreach ($matchingCodes as $code) {
-                if (preg_match('/(\d{3})$/', $code, $matches)) {
+                if (preg_match($pattern, (string) $code, $matches)) {
                     $seq = (int) $matches[1];
                     if ($seq > $maxSeq) {
                         $maxSeq = $seq;
@@ -105,9 +109,13 @@ class User extends Authenticatable
                 }
             }
 
-            $nextSeq = sprintf('%03d', $maxSeq + 1);
+            $next = $maxSeq + 1;
+            do {
+                $candidate = $prefix . str_pad((string) $next, 3, '0', STR_PAD_LEFT);
+                $next++;
+            } while (self::where('kode', $candidate)->lockForUpdate()->exists());
 
-            return "{$prefixYM}{$roleLetter}{$nextSeq}";
+            return $candidate;
         });
     }
 
